@@ -1,0 +1,25 @@
+{
+  "name": "nightgrid",
+  "version": "0.9.0",
+  "private": true,
+  "type": "module",
+  "description": "Nightgrid – an idle game about lighting up a dark land",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "test": "vitest run",
+    "e2e": "playwright test --trace off",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.0",
+    "vite": "^7.3.0",
+    "vitest": "^4.0.0",
+    "wrangler": "^4.50.0"
+  }
+}

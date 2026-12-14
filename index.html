@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#060914">
+<meta name="description" content="Nightgrid – an idle game about lighting up a dark land. Crank a dynamo, connect villages and keep supply and demand in balance.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nightgrid">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preload" href="/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<title>Nightgrid</title>
+</head>
+<body>
+<div id="app">
+  <main id="mapwrap" aria-label="Map">
+    <canvas id="gl" aria-hidden="true"></canvas>
+    <div id="markers"></div>
+    <div id="chips" class="chips" aria-live="polite"></div>
+    <button id="crankbtn" class="hide" aria-label="Crank" tabindex="-1"><span class="ico"></span><span class="lbl"></span></button>
+    <div id="hand" class="handhint" hidden></div>
+    <div id="moment" class="moment" role="status" hidden></div>
+    <header id="hud"></header>
+  </main>
+  <aside id="side" aria-label="Build"></aside>
+</div>
+<noscript>Nightgrid needs JavaScript.</noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
