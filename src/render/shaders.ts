@@ -78,14 +78,14 @@ export const FS_GLOBE = `#version 300 es
 precision highp float;
 out vec4 o;
 uniform sampler2D uTone, uLights;
-uniform vec2 uRes; uniform float uRot, uSun, uR;
+uniform vec2 uRes, uC; uniform float uRot, uSun, uR;
 const vec3 VOID=vec3(.024,.035,.078), INK0=vec3(19./255.,26./255.,51./255.);
 const vec3 G2=vec3(110./255.,63./255.,18./255.), G3=vec3(194./255.,122./255.,34./255.), G4=vec3(245./255.,176./255.,74./255.), G5=vec3(1.,230./255.,176./255.);
 const vec3 PAPER=vec3(219./255.,224./255.,240./255.), INKD=vec3(20./255.,26./255.,51./255.), WIRE=vec3(111./255.,134./255.,1.);
 float bayer(vec2 p){ ivec2 q=ivec2(mod(p,4.)); int i=q.x+q.y*4;
   int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[i])+.5)/16.; }
 void main(){
-  vec2 px=floor(gl_FragCoord.xy); vec2 c=floor(uRes*.5);
+  vec2 px=floor(gl_FragCoord.xy); vec2 c=floor(uC);
   vec2 p=(px-c)/uR; float r2=dot(p,p);
   float b=bayer(px);
   if(r2>1.){ float st=fract(sin(dot(px,vec2(12.9898,78.233)))*43758.5453); o=vec4(st>.9985?vec3(.5,.55,.7):VOID,1); return; }
@@ -101,7 +101,7 @@ void main(){
   vec3 night = ink>.5 ? INK0*1.4 : VOID;
   if (L>0.){ float x=clamp(L,0.,1.)*4.+b; int i=int(floor(x)); if(i>=1) night = i==1?G2: i==2?G3: i==3?G4: G5; }
   if (link>.5 && mod(px.x+px.y,2.)<1.) night = WIRE;
-  vec3 dayc = land>.5 ? (ink>.5?INKD:PAPER) : (mod(px.y,4.)<1.?INKD*1.5+.35:PAPER*.86);
+  vec3 dayc = land>.5 ? (ink>.5?INKD:PAPER) : (land>.2 && mod(px.x,3.)<1. && mod(px.y,3.)<1. ? INKD*1.5+.35 : PAPER*.9);
   if (link>.5) dayc = vec3(31./255.,51./255.,153./255.);
   float edge = r2>.97 ? 1. : 0.;
   vec3 col = shade > b ? dayc : night;

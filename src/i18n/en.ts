@@ -111,6 +111,7 @@ export const en = {
   // world
   world: 'World grid', worldIntro: 'Connect the lands on the globe. The day side powers the night side.',
   worldLink: 'Link {a} – {b}', worldDone: 'The whole world is lit', freeMode: 'Free play',
+  worldWeak: 'Weakest now: {x}', worldSolar: 'Solar belt', worldStorage: 'Storage', worldLevel: 'Level', worldLinks: 'Interconnectors',
   worldCoverage: 'Night coverage', worldGoal: 'Keep every land lit through a full world day',
   // misc
   thaler: 'thaler', poor: 'Not enough thaler',

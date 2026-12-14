@@ -15,6 +15,8 @@ import {
   closeDialog, isOpen, openEnd, openImport, openLands, openMenu, openReturn, openStats, toast, type DialogHost,
 } from './ui/dialogs';
 import { ICON } from './ui/icons';
+import { WorldView } from './ui/world';
+import { wDecide } from './core/world';
 import { $, h } from './ui/dom';
 
 const VERSION = `${__VERSION__} (${__BUILD__})`;
@@ -33,6 +35,18 @@ let lastFrame = performance.now();
 let speed = 1;
 let running = false;
 let lockLost = false;
+let world: WorldView | null = null;
+
+function worldView(): WorldView {
+  if (!world) {
+    world = new WorldView(game.meta);
+    world.onClose = () => { save(); };
+    world.onDone = () => { app.moment(t('worldDone'), t('freeMode')); audio.finale(9); save(); };
+  }
+  world.meta = game.meta;
+  world.reduceMotion = reduceMotion();
+  return world;
+}
 
 function snapshot(): SaveData {
   return {
@@ -110,7 +124,7 @@ const host: DialogHost = {
     save();
   },
   applySettings: () => { applySettings(); save(); },
-  openWorld: () => toast(t('world') + ' – ' + (getLang() === 'de' ? 'folgt' : 'coming soon')),
+  openWorld: () => { worldView().show(); save(); },
 };
 
 function attachGame(): void {
@@ -130,6 +144,11 @@ function attachGame(): void {
 function catchUp(secs: number, presentSecs: number, showReturn: boolean): void {
   if (secs < 1) return;
   const report = game.catchUp(Math.floor(secs), Math.max(0, Math.floor(presentSecs)));
+  if (game.meta.world) {
+    const wv = worldView();
+    const n = Math.min(Math.floor(secs), 24 * 3600 + Math.floor(presentSecs));
+    for (let k = 0; k < n; k++) wv.tick(k < presentSecs ? 1 : 0.6);
+  }
   app.onEvents(game.events.splice(0), performance.now());
   map.syncSlots(game);
   app.sig = '';
@@ -175,6 +194,7 @@ function frame(now: number): void {
     acc -= 1000;
     n++;
     game.second(now);
+    if (game.meta.world) worldView().tick(game.present(now) ? 1 : 0.6);
   }
   if (acc > 1000) acc = 0;
   if (game.events.length) app.onEvents(game.events.splice(0), now);
@@ -184,7 +204,8 @@ function frame(now: number): void {
     audio.setHum(s.last.f, r, game.present(now), s.last.part === 'evening');
     app.updateList();
   }
-  map.frame(game, now, Math.min(1, acc / 1000), viewSettings());
+  if (world?.open) world.update(now);
+  else map.frame(game, now, Math.min(1, acc / 1000), viewSettings());
   app.updateHud(now);
   app.updateMarkers(now);
   app.updateCrank(now);
@@ -270,7 +291,7 @@ function boot2(): void {
   const mark = (): void => { game.input(performance.now()); audio.unlock(); };
   window.addEventListener('pointerdown', mark, { capture: true, passive: true });
   window.addEventListener('keydown', mark, { capture: true });
-  window.addEventListener('resize', () => { layout(); app.buildQty(); });
+  window.addEventListener('resize', () => { layout(); app.buildQty(); world?.resize(); });
   new ResizeObserver(() => layout()).observe($('#side'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') save();
@@ -304,6 +325,14 @@ function boot2(): void {
         app.sig = ''; app.updateList(true); map.syncSlots(game); map.focusRegion(game, true);
       },
       catchUp: (secs: number, present = 0) => catchUp(secs, present, true),
+      /** unlock the world grid (all lands done) and open it */
+      world: (secs = 0) => {
+        for (let k = 1; k <= 5; k++) game.meta.lands[k] = { done: true, stars: [true, true, true], best: 9000 };
+        game.meta.unlocked = 5;
+        const wv = worldView();
+        for (let i = 0; i < secs; i++) { wv.tick(); if (wv.w.t % 15 === 0) wDecide(wv.w); }
+        wv.show();
+      },
     };
   }
   registerSW();

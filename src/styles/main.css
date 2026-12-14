@@ -249,3 +249,14 @@ svg.star{width:20px;height:20px}
   #crankbtn{bottom:calc(var(--sheet,34%) + 84px)}
   .clock svg{width:30px;height:30px}
 }
+/* world grid */
+.globecv{position:absolute;left:0;top:0;image-rendering:pixelated}
+.globehead .bar{flex:1;max-width:520px}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.wland{border:1px solid var(--hair);border-radius:10px;padding:8px;background:var(--panel-2);display:flex;flex-direction:column;gap:6px}
+.wland .nm{display:flex;justify-content:space-between;gap:6px;font-size:calc(13px*var(--fs))}
+.wland .st{font:calc(12px*var(--fs)) var(--mono);color:var(--muted)}
+.wland .st.warn{color:var(--bad)}
+.wrow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:calc(13px*var(--fs))}
+.wrow .buy{min-width:84px;min-height:40px}
+@media (max-width:599px){ .globeui{max-height:42%} .wgrid{grid-template-columns:1fr 1fr} .globehead{flex-wrap:wrap} .globehead .bar{order:3;flex-basis:100%} }

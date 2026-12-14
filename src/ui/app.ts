@@ -1081,6 +1081,7 @@ export class App {
   bindKeys(): void {
     document.addEventListener('keydown', (e) => {
       const tgt = e.target as HTMLElement;
+      if (document.querySelector('#globe:not([hidden])')) return;
       if (tgt.closest('input,select,textarea') || tgt.closest('.overlay:not([hidden])')) {
         if (e.key === 'Escape') this.hooks.openMenu();
         return;

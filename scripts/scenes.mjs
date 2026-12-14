@@ -18,6 +18,9 @@ const SCENES = {
   back: `window.__ng.autoplay(2000); window.__ng.catchUp(3*3600, 60)`,
   stats: `window.__ng.autoplay(6000); ${click('#track')}`,
   end: `window.__ng.autoplay(9500)`,
+  world0: `window.__ng.world(0)`,
+  world: `window.__ng.world(1500)`,
+  worlddone: `window.__ng.world(3800)`,
 };
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 for (const [scene, js] of Object.entries(SCENES)) {

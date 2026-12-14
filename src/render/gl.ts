@@ -253,7 +253,7 @@ export class GLMap {
     this.globeLights = mk(this.globeLights, lights, lw, lh, gl.RED, gl.R8);
   }
 
-  drawGlobe(rot: number, sun: number, radiusPx: number): void {
+  drawGlobe(rot: number, sun: number, radiusPx: number, cx = this.W / 2, cy = this.H / 2): void {
     const gl = this.gl;
     if (!this.pGlobe || gl.isContextLost()) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -268,6 +268,7 @@ export class GLMap {
     gl.uniform1f(this.U(this.pGlobe, 'uRot'), rot);
     gl.uniform1f(this.U(this.pGlobe, 'uSun'), sun);
     gl.uniform1f(this.U(this.pGlobe, 'uR'), radiusPx);
+    gl.uniform2f(this.U(this.pGlobe, 'uC'), cx, cy);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
   }

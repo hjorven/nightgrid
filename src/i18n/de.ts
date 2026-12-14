@@ -91,6 +91,7 @@ export const de: Dict = {
   tideIn: 'Flut steigt', tideOut: 'Ebbe',
   world: 'Weltnetz', worldIntro: 'Verbinde die Länder auf dem Globus. Die Tagseite versorgt die Nachtseite.',
   worldLink: 'Leitung {a} – {b}', worldDone: 'Die ganze Welt leuchtet', freeMode: 'Freies Spiel',
+  worldWeak: 'Am schwächsten: {x}', worldSolar: 'Sonnengürtel', worldStorage: 'Speicher', worldLevel: 'Stufe', worldLinks: 'Verbindungen',
   worldCoverage: 'Deckung der Nacht', worldGoal: 'Halte jedes Land einen ganzen Welttag lang hell',
   thaler: 'Taler', poor: 'Nicht genug Taler',
   ariaBuy: '{n} {x} kaufen, {p} Taler, {e}',
