@@ -339,8 +339,9 @@ export class WorldView {
     host.querySelectorAll<HTMLButtonElement>('button.buy').forEach((b) => {
       const p = wPrice(w, b.dataset.kind as WBuy, +b.dataset.k!);
       toggle(b, 'no', p === null || p > w.money);
-      const span = b.querySelector('.pp');
-      if (span && p !== null) span.textContent = num(p, lang);
+      // write only on change: WebKit on iOS drops a tap when the target's content changes under the finger
+      const span = b.querySelector<HTMLElement>('.pp');
+      if (span && p !== null) setText(span, num(p, lang));
     });
   }
 
