@@ -39,7 +39,7 @@ export const en = {
   windForecast: 'Wind next 30 min',
   // events
   lineDown: 'Line down – crank {n}×', crewIn: 'crew in {x}', storm: 'Storm surge – crank {n}×',
-  ballChip: 'Ball lightning +25 s',
+  ballChip: 'Ball lightning: tap for 25 s of income',
   // hints
   hintCrank: 'Turn the crank to keep the light on',
   hintFault: 'A line is down in {x}. Tap the crank there.',
@@ -67,7 +67,7 @@ export const en = {
   starStill: 'still possible', starLost: 'lost', starDone: 'done',
   starBProgress: 'upgrade tiers {a}/{b}', starCProgress: 'best {x}',
   // return
-  away: 'While you were away', awayRule: '{p} income, cap {h}', catchingUp: 'Catching up…',
+  away: 'While you were away', awayRule: 'Without you the grid earns {p}, for up to {h}.', catchingUp: 'Catching up…',
   earned: 'Earned', timeInBand: 'Time well supplied', builtByCrew: 'Built by the crew', capped: 'capped after {h}',
   storageReset: 'Fill storage switched to 50 % while you were away',
   continue: 'Continue', gameDays: '{n} game days',
@@ -130,7 +130,7 @@ export const en = {
   noGasStar: 'costs star a (no gas)',
   // cartouche
   intro1_vale: 'The coal plant by the river closed in autumn. The valley has been dark ever since.',
-  intro2_vale: 'You have a crank, a bulb and a hut on the slope.',
+  intro2_vale: 'You have a hut on the slope, a bulb and a crank. Every turn brings light and a few thaler.',
   intro1_coast: 'By the sea the wind never stops. But storm surges tear the lines away.',
   intro2_coast: 'Dikes hold them back. Later the tide works for you.',
   intro1_dunes: 'The days are long and the sun is strong.',
@@ -221,9 +221,9 @@ export const en = {
   nowWord: 'Now', nextWord: 'Next', specialWord: 'Special to this sheet', starsWhy: 'Stars bring patents. Patents make every sheet easier.',
   // coach marks
   c_buy: 'Tap to build.',
-  c_bar: 'Top: your power. The mark is demand. If it sits left, connect more lamps.',
+  c_bar: 'Black is your power, the mark is demand. Black past the mark means spare power: connect more lamps.',
   c_station: 'The hamlet waits here. Tap to build the line.',
-  c_tabs: 'New: Generate, Consume, Grid.',
+  c_tabs: 'New: Generate (power), Consume (homes that pay), Grid (lines and helpers).',
   c_upgrade: 'Upgrade: double the demand, more than double the pay.',
   c_fault: 'Crank five times, here or below, to mend the line.',
   c_export: 'Surplus now sells, at a fifth of the price.',
@@ -236,7 +236,7 @@ export const en = {
   // night report
   nightReport: 'Night report', awayFor: '{x} away',
   r_lit: 'Now fully supplied: {x}.', r_crew: 'The build crew connected {n} homes.',
-  r_calm: 'The land stayed lit.', r_flicker: 'Now and then the lights flickered.',
+  r_calm: 'The land stayed lit.', r_flicker: 'Now and then the lights flickered.', r_flickerMuch: 'Often there was not enough power. The lights flickered.', r_strip: 'Power against demand while you were away. Red: too little.',
   r_now: 'Now: {x}', continueWord: 'Continue',
   // legend
   legend: 'Legend', legendBar: 'The bar', legendBarText: 'The filled part is what you produce. The mark is what is needed. Between 5 and 25 % reserve the land is well supplied and pays a bonus. Below the mark the lights flicker.',

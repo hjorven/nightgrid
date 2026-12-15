@@ -155,14 +155,15 @@ export class App {
       case 'short': {
         const cnt = q.n ?? 1;
         const gname = cnt === 1 ? this.genName(q.i ?? 0) : `${cnt} ${this.genPlural(q.i ?? 0)}`;
-        return t('q_short', { g: gname, a: n(q.a), b: n(q.b) });
+        return t('q_short', { g: gname, a: n(Math.min(q.a ?? 0, q.b ?? 0)), b: n(q.b) });
       }
       case 'peak': return t('q_peak', { x: fclock(q.secs ?? 0), w: watt(q.w ?? 0, lang) });
       case 'hut': return t('q_hut', { a: q.a ?? 0 });
       case 'save': return t('q_save', { x: N.lineTo[q.region ?? 1], a: n(Math.min(q.a ?? 0, q.b ?? 0)), b: n(q.b) });
       case 'connect': {
         const j = q.i ?? 0;
-        const c = lang === 'de' ? N.cp[j] : N.cp[j].toLowerCase();
+        // German 'von' takes the dative plural: Häuser -> Häusern, Höfe -> Höfen (words on -n stay)
+        const c = lang === 'de' ? (/n$/.test(N.cp[j]) ? N.cp[j] : N.cp[j] + 'n') : N.cp[j].toLowerCase();
         return t(q.export ? 'q_connectExp' : 'q_connect', { x: N.r[q.region ?? j], a: q.a ?? 0, b: q.b ?? 0, c });
       }
       case 'capital': return t('q_capital', { a: q.a ?? 0 });
@@ -1007,6 +1008,8 @@ export class App {
     const btn = $('#crankbtn');
     const show = s.erz[0] === 0 || (s.faults.length > 0 && this.isPhone());
     toggle(btn, 'hide', !show);
+    // during a fault (after the first windmill) the crank is a small button at the side, not a centrepiece
+    toggle(btn, 'fault', s.erz[0] > 0);
     btn.setAttribute('aria-hidden', String(!show));
     (btn as HTMLButtonElement).tabIndex = show ? 0 : -1;
     // hand hint after 5 s without a tap in phase 1

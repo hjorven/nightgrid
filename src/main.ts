@@ -42,6 +42,7 @@ let world: WorldView | null = null;
 let guide: Guide | null = null;
 /** the loaded save had no grid book yet (older version): log everything quietly once */
 let needQuiet = false;
+let fewOn: boolean | null = null;
 
 function worldView(): WorldView {
   if (!world) {
@@ -121,6 +122,9 @@ function layout(): void {
   };
   over('#quest');
   if (phone) over('#crankbtn:not(.hide)');
+  const app_ = $('#app');
+  if (phone && sheetCover > 0) app_.style.setProperty('--sheetpx', `${Math.round(side.height)}px`);
+  else app_.style.removeProperty('--sheetpx');
   wrap.style.setProperty('--hudh', `${Math.round(Math.max(0, hud.bottom - r.top))}px`);
   wrap.style.setProperty('--mapbot', `${Math.round(sheetCover)}px`);
   map.insets = { top: Math.min(top, r.height * 0.45), bottom: Math.min(bottom, r.height * 0.5), left: 0, right: 0 };
@@ -197,7 +201,7 @@ function catchUp(secs: number, presentSecs: number, showReturn: boolean): void {
     // do not push away a dialog the player has open (e.g. an import)
     const story = guide ? guide.quietAfterCatchUp() : null;
     const q = app.questText(quest(game, app.qs));
-    const flicker = report.samples.some((x) => x.S < x.D);
+    const flicker = report.samples.length ? report.samples.filter((x) => x.S < x.D).length / report.samples.length : 0;
     if (!isOpen()) openReturn(host, report, rule, { story, lit, quest: q, flicker }, endedNow ? () => openEnd(host) : undefined);
     else if (endedNow) setTimeout(() => openEnd(host), 0);
     if (report.storageNote) game.s.fillStorage = false;
@@ -256,6 +260,9 @@ function frame(now: number): void {
   app.updateHud(now);
   app.updateMarkers(now);
   app.updateCrank(now);
+  // before the hamlet the drawer is only as tall as its few rows, the map gets the rest
+  const few = game.s.region === 0;
+  if (few !== fewOn) { fewOn = few; $('#app').classList.toggle('few', few); requestAnimationFrame(layout); }
   app.updateMoment(now);
   guide?.tick(now);
   if (n > 0 && game.meta.world && world) guide?.worldTick(world.w);

@@ -305,7 +305,7 @@ function openReset(host: DialogHost): void {
 }
 
 // ---------------- return screen ----------------
-export interface ReturnExtra { story: string | null; lit: number[]; quest: string; flicker: boolean }
+export interface ReturnExtra { story: string | null; lit: number[]; quest: string; flicker: number }
 
 export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: string, extra: ReturnExtra, after?: () => void): void {
   const lang = getLang();
@@ -319,7 +319,7 @@ export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: strin
     const line1 = extra.story
       ?? (extra.lit.length ? t('r_lit', { x: N.r[extra.lit[extra.lit.length - 1]] })
       : crewN > 0 ? t('r_crew', { n: num(crewN, lang) })
-      : extra.flicker ? t('r_flicker') : t('r_calm'));
+      : extra.flicker > 0.3 ? t('r_flickerMuch') : extra.flicker > 0 ? t('r_flicker') : t('r_calm'));
     d.insertAdjacentHTML('beforeend', `<p class="rl">${esc(line1)}</p>`);
     const cv = h('canvas', 'strip');
     cv.width = 360;
@@ -328,6 +328,7 @@ export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: strin
     cv.setAttribute('aria-label', `${t('supply')} / ${t('demand')}`);
     d.appendChild(cv);
     drawStrip(cv, r.samples);
+    d.insertAdjacentHTML('beforeend', `<p class="note cap">${esc(t('r_strip'))}</p>`);
     // line 2: earned, rule small below
     const dl = h('div', 'dl');
     const crew = Object.entries(r.crew).map(([k, n]) => {
@@ -336,7 +337,6 @@ export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: strin
       return `${n} ${nm}`;
     }).join(', ');
     dl.innerHTML = `<div><span>${esc(t('earned'))}</span><b class="mono">${COIN}${esc(num(r.earned, lang))}</b></div>
-      ${g.s.region >= 3 ? `<div><span>${esc(t('timeInBand'))}</span><b class="mono">${esc(pct(r.inBand, lang, false))}</b></div>` : ''}
       ${crew ? `<div><span>${esc(t('builtByCrew'))}</span><b>${esc(crew)}</b></div>` : ''}`;
     d.appendChild(dl);
     d.insertAdjacentHTML('beforeend', `<p class="note">${esc(offlineRule)}</p>`);

@@ -113,7 +113,8 @@ export function shortStep(g: Game): { i: number; n: number; price: number; w: nu
   const need = Math.max(missingW(g), 0);
   const loss = lineLoss(s, ec, L.sun);
   let best: { i: number; n: number; price: number } | null = null;
-  let cheap: { i: number; price: number } | null = null;
+  // fallback: the type with the most watts per thaler (a cheap windmill that adds 0.01 % of the gap is no advice)
+  let eff: { i: number; price: number; wpt: number; unit: number } | null = null;
   for (const i of candidates(s, ec, s.gasBuilt)) {
     const unit = genPower(s, ec, i, L.wind, L.sun, 1) * mult(s.erz[i]) * (1 - loss);
     if (unit <= 0) continue;
@@ -121,11 +122,14 @@ export function shortStep(g: Game): { i: number; n: number; price: number; w: nu
     const c = genCost(s, ec, i, n);
     if (!best || c < best.price) best = { i, n, price: c };
     const p1 = priceGen(s, ec, i);
-    if (!cheap || p1 < cheap.price) cheap = { i, price: p1 };
+    if (!eff || unit / p1 > eff.wpt) eff = { i, price: p1, wpt: unit / p1, unit };
   }
-  if (!best || !cheap) return null;
+  if (!best || !eff) return null;
   if (s.money >= 0.5 * best.price) return { ...best, w: need };
-  return { i: cheap.i, n: 1, price: cheap.price, w: need };
+  // as many of the most efficient type as the money buys now (at least one)
+  let n = 1;
+  while (n < 100 && genCost(s, ec, eff.i, n + 1) <= s.money && n * eff.unit < need) n++;
+  return { i: eff.i, n, price: genCost(s, ec, eff.i, n), w: need };
 }
 
 // ---------------- the rules (strict conditions) ----------------
