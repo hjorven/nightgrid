@@ -1,7 +1,8 @@
 // Main UI: HUD with the bar, buy list, map markers, chips, crank, keyboard. Dialogs live in dialogs.ts.
 import { DAY, MILESTONES, UPGRADE_MAX, VMAX } from '../core/config';
 import type { Game, GameEvent, Qty } from '../core/game';
-import { hint, peakForecast } from '../core/hints';
+import { peakForecast } from '../core/hints';
+import { newQuestState, quest, questProgress, type Quest, type QuestState } from '../core/quest';
 import { landById } from '../core/lands';
 import { genPower, lineLoss, mult, priceGen, priceSto, priceUp, storageCap } from '../core/sim';
 import { names, t, getLang } from '../i18n';
@@ -11,6 +12,7 @@ import type { Audio } from '../audio/audio';
 import type { Settings } from '../save/storage';
 import { COIN, ICON, ICON_CON, ICON_GEN, ICON_STO } from './icons';
 import { $, h, pressRepeat, setHTML, setText, toggle, esc } from './dom';
+import { roman } from './guide';
 
 type Tab = 'gen' | 'con' | 'grid' | 'tech';
 interface Card { el: HTMLElement; update: () => void }
@@ -20,6 +22,8 @@ export interface AppHooks {
   openStats: () => void;
   openLands: () => void;
   openWorld: () => void;
+  openQuest: () => void;
+  openLegend: () => void;
   openEnd: () => void;
   save: () => void;
 }
@@ -62,7 +66,7 @@ export class App {
     const hud = $('#hud');
     hud.innerHTML = `
       <div class="hl"><div class="money">${COIN}<span id="money" class="mono">0</span></div>
-        <div class="rate" id="rate"></div><div class="title">Nightgrid</div></div>
+        <div class="rate" id="rate"></div><div class="title" id="sheettitle">Nightgrid</div></div>
       <div class="bar" id="bar">
         <div class="track" id="track" role="meter" aria-label="${esc(t('barLabel'))}" tabindex="0" aria-valuemin="0" aria-valuemax="150" aria-valuenow="0">
           <div class="clip"><div class="fill" id="fill"></div><div class="band"></div></div>
@@ -71,14 +75,12 @@ export class App {
         <div class="brow"><span class="sd" id="sd"></span><span class="state" id="bstate"></span></div>
       </div>
       <div class="hudr"><div id="clockbox"></div><button class="iconbtn" id="storebtn" hidden></button>
-        <button class="iconbtn" id="menubtn" aria-label="${esc(t('menu'))}">${ICON.menu}</button></div>
-      <div class="hint" id="hint" aria-live="off"></div>`;
-    // the hint sits under the bar
-    const bar = $('#bar');
-    bar.appendChild($('#hint'));
+        <button class="iconbtn menuw" id="menubtn">${esc(t('menuWord'))}</button></div>
+      <button class="quest" id="quest" hidden><span class="qt" id="qtext"></span><span class="qmore" aria-hidden="true">›</span><span class="qbar"><i id="qfill"></i></span></button>`;
+    $('#quest').addEventListener('click', () => this.hooks.openQuest());
     $('#menubtn').addEventListener('click', () => this.hooks.openMenu());
-    $('#track').addEventListener('click', () => this.hooks.openStats());
-    $('#track').addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') this.hooks.openStats(); });
+    $('#track').addEventListener('click', () => (this.g.s.region >= 5 ? this.hooks.openStats() : this.hooks.openLegend()));
+    $('#track').addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') (this.g.s.region >= 5 ? this.hooks.openStats() : this.hooks.openLegend()); });
     $('#storebtn').addEventListener('click', () => { this.g.s.fillStorage = !this.g.s.fillStorage; this.sig = ''; });
     const live = h('div', 'sr'); live.id = 'live'; live.setAttribute('aria-live', 'polite'); document.body.appendChild(live);
   }
@@ -111,10 +113,10 @@ export class App {
       toggle(fill, 'hatch', state === 'bad');
       toggle(fill, 'vhatch', state === 'low');
       toggle($('#track'), 'thick', state === 'bad' && s.win.slice(-3).every((x) => x[0]));
-      setText($('#sd'), `${t('supply')} ${watt(L.S, lang)} · ${t('demand')} ${watt(L.D, lang)}`);
+      setHTML($('#sd'), `${t('supply')} <b>${watt(L.S, lang)}</b> · ${t('demand')} <b>${watt(L.D, lang)}</b>`);
       const sym = state === 'bad' ? ICON.bolt : state === 'low' ? ICON.tri : state === 'ok' ? ICON.check : ICON.up;
-      const word = state === 'bad' ? t('brownout') : state === 'low' ? t('tight') : state === 'ok' ? t('inBand') : t('surplus');
-      const exp = L.exportW > 0 && state === 'over' ? ` · ${t('exporting')}` : '';
+      const word = state === 'bad' ? t('brownout') : state === 'low' ? t('tight') : state === 'ok' ? t('inBand') : s.region >= 4 ? t('surplusSold') : t('surplusUnused');
+      const exp = '';
       setHTML($('#bstate'), `${sym}<span>${pct(r, lang)} ${word}${exp}</span>`);
       const tr = $('#track');
       tr.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
@@ -132,30 +134,59 @@ export class App {
         ghost.style.left = `${(Math.min(1.5, Math.max(0, 1 + fc)) / 1.5) * 100}%`;
       } else ghost.hidden = true;
     }
-    this.updateHint(now);
+    this.updateQuest();
     this.updateClock();
   }
 
-  updateHint(_now: number): void {
+  qs: QuestState = newQuestState();
+  q: Quest | null = null;
+  /** shown once the light has held 2 s after the cartouche (set by the guide) */
+  questOn = false;
+
+  questText(q: Quest): string {
     const g = this.g;
-    const lang = getLang();
     const N = names();
-    const hh = hint(g);
-    let txt = '';
-    if (hh) {
-      switch (hh.k) {
-        case 'fault': txt = t('hintFault', { x: N.r[hh.region] }); break;
-        case 'crank': txt = t('hintCrank'); break;
-        case 'firstMill': txt = t('hintFirstMill'); break;
-        case 'short': txt = t('hintShort', { w: `<b>${watt(hh.watts, lang)}</b>`, n: hh.n, g: this.genPlural(hh.i) }); break;
-        case 'peak': txt = t('hintPeak', { x: fclock(hh.secs), p: `<b>${pct(hh.forecast, lang)}</b>` }); break;
-        case 'region': txt = t('hintRegion', { x: N.r[hh.region] }); break;
-        case 'city': txt = t('hintCity'); break;
-        case 'capital': txt = t('hintCapital'); break;
-        case 'starB': txt = t('hintStarB'); break;
+    const lang = getLang();
+    const n = (x: number | undefined): string => num(x ?? 0, lang);
+    switch (q.k) {
+      case 'fault': return t('q_fault', { x: N.lineTo[q.region ?? 1], a: q.a ?? 0 });
+      case 'mill': return t('q_mill', { a: n(Math.min(Math.floor(q.a ?? 0), q.b ?? 0)), b: n(q.b) });
+      case 'bulb2': return t('q_bulb2');
+      case 'short': {
+        const cnt = q.n ?? 1;
+        const gname = cnt === 1 ? this.genName(q.i ?? 0) : `${cnt} ${this.genPlural(q.i ?? 0)}`;
+        return t('q_short', { g: gname, a: n(Math.min(q.a ?? 0, q.b ?? 0)), b: n(q.b) });
       }
+      case 'peak': return t('q_peak', { x: fclock(q.secs ?? 0), w: watt(q.w ?? 0, lang) });
+      case 'hut': return t('q_hut', { a: q.a ?? 0 });
+      case 'save': return t('q_save', { x: N.lineTo[q.region ?? 1], a: n(Math.min(q.a ?? 0, q.b ?? 0)), b: n(q.b) });
+      case 'connect': {
+        const j = q.i ?? 0;
+        // German 'von' takes the dative plural: Häuser -> Häusern, Höfe -> Höfen (words on -n stay)
+        const c = lang === 'de' ? (/n$/.test(N.cp[j]) ? N.cp[j] : N.cp[j] + 'n') : N.cp[j].toLowerCase();
+        return t(q.export ? 'q_connectExp' : 'q_connect', { x: N.r[q.region ?? j], a: q.a ?? 0, b: q.b ?? 0, c });
+      }
+      case 'capital': return t('q_capital', { a: q.a ?? 0 });
+      case 'fullday': return t('q_fullday', { a: `${Math.floor(((q.a ?? 0) / (q.b || 1)) * 24)} h`, b: '24 h' });
+      case 'starB': return t('q_starB', { a: q.a ?? 0, b: q.b ?? 0 });
+      default: return g.s.ended ? t('q_done') : '';
     }
-    setHTML($('#hint'), txt);
+  }
+
+  updateQuest(): void {
+    const el = $('#quest');
+    el.hidden = !this.questOn;
+    if (!this.questOn) return;
+    const q = quest(this.g, this.qs);
+    this.q = q;
+    const txt = this.questText(q);
+    setText($('#qtext'), txt);
+    el.setAttribute('aria-label', `${t('questLabel')}: ${txt}. ${t('questMore')}`);
+    toggle(el, 'warn', q.k === 'fault' || q.k === 'short' || q.k === 'peak');
+    const p = questProgress(q);
+    const f = $('#qfill');
+    f.parentElement!.hidden = p === null;
+    if (p !== null) f.style.width = `${Math.round(Math.max(0, Math.min(1, p)) * 100)}%`;
   }
 
   genName(i: number): string { const N = names(); return i === 3 && this.g.ec.erz[3].kind === 'tide' ? N.tide : N.g[i]; }
@@ -168,7 +199,7 @@ export class App {
     const N = names();
     const sb = $('#storebtn') as HTMLButtonElement;
     if (s.region < 5) {
-      setHTML(box, `<div class="landname">${esc(N.lands[s.land - 1])}<b>${t('land')} ${s.land}</b></div>`);
+      setHTML(box, `<div class="landname">${esc(t('sheet'))} ${roman(s.land)}<b>${esc(N.lands[s.land - 1])}</b></div>`);
       sb.hidden = true;
       return;
     }
@@ -184,10 +215,10 @@ export class App {
       return `M${p(a0)} A${r} ${r} 0 ${a1 - a0 > 0.5 ? 1 : 0} 1 ${p(a1)}`;
     };
     const hand = `${18 + 11 * Math.sin(ph * 2 * Math.PI)} ${18 - 11 * Math.cos(ph * 2 * Math.PI)}`;
-    const dial = `<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="${r}" fill="none" stroke="hsl(228 35% 24%)" stroke-width="3"/>
-      <path d="${arc(0, L.dayShare)}" fill="none" stroke="hsl(228 45% 92%)" stroke-width="3"/><path d="${arc(L.dayShare, L.dayShare + 0.12)}" fill="none" stroke="#f5b04a" stroke-width="3"/>
-      ${s.ver[8] === 4 ? `<circle cx="18" cy="18" r="17" fill="none" stroke="#7fd6a0" stroke-width="1" stroke-dasharray="${(s.full / DAY) * 107} 107" transform="rotate(-90 18 18)"/>` : ''}
-      <path d="M18 18 L${hand}" stroke="#f5b04a" stroke-width="1.6"/></svg>`;
+    const dial = `<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="${r}" fill="none" stroke="#CFC5AA" stroke-width="3"/>
+      <path d="${arc(0, L.dayShare)}" fill="none" stroke="#1C1A16" stroke-width="3"/><path d="${arc(L.dayShare, L.dayShare + 0.12)}" fill="none" stroke="#8A4B00" stroke-width="3"/>
+      ${s.ver[8] === 4 ? `<circle cx="18" cy="18" r="17" fill="none" stroke="#1C1A16" stroke-width="1" stroke-dasharray="${(s.full / DAY) * 107} 107" transform="rotate(-90 18 18)"/>` : ''}
+      <path d="M18 18 L${hand}" stroke="#8A4B00" stroke-width="1.6"/></svg>`;
     setHTML(box, `<div class="clock">${dial}<div><b>${gameTime(ph, L.dayShare)}</b>${part}${sto ? ' · ' + sto : ''}</div></div>`);
     const showFill = s.region >= 5 && s.region < g.ec.controlFrom && cap > 0;
     sb.hidden = !showFill;
@@ -207,7 +238,8 @@ export class App {
       <div class="sheethead" id="sheethead"><div class="handle" id="handle"></div>
         <div class="tabsrow"><div class="tabs" role="tablist" id="tabs"></div></div></div>
       <div class="qty" id="qty"><span id="qtylabel"></span><div class="seg" id="seg"></div></div>
-      <div class="list" id="list" role="list"></div>`;
+      <div class="list" id="list" role="list"></div>
+      <div class="sidelog" id="sidelog" hidden></div>`;
     const tabs = $('#tabs');
     const ts: [Tab, string][] = [['gen', 'tabGen'], ['con', 'tabCon'], ['grid', 'tabGrid'], ['tech', 'tabTech']];
     for (const [id, key] of ts) {
@@ -302,16 +334,17 @@ export class App {
 
   tabVisible(tb: Tab): boolean {
     const s = this.g.s;
+    if (s.region === 0) return false; // the hut: one list, no tabs (05 3.4)
     if (tb === 'gen') return true;
-    if (tb === 'con') return s.erz[0] > 0 || s.region > 0;
-    if (tb === 'grid') return s.region >= 1;
+    if (tb === 'con') return true;
+    if (tb === 'grid') return true;
     return Object.values(this.g.meta.lands).some((l) => l.done) || this.g.meta.patents > 0;
   }
 
   signature(): string {
     const g = this.g;
     const s = g.s;
-    return [this.tab, s.region, s.erz[0] > 0, s.gasBuilt, s.ended, s.ver.map((v, k) => (v >= VMAX[k] ? 1 : 0)).join(''), s.aus.join(''), s.leit,
+    return [this.tab, s.region, s.erz[0] > 0, s.ver[0] >= 2, s.gasBuilt, s.ended, s.ver.map((v, k) => (v >= VMAX[k] ? 1 : 0)).join(''), s.aus.join(''), s.leit,
       s.gear, s.flywheel, s.dikes.join(), s.cooling, s.passes.join(), s.sp.map((x) => (x > 0 ? 1 : 0)).join(''), getLang(), this.qty,
       g.meta.patents, Object.values(g.meta.techs).join(''), s.crew, s.region >= g.ec.controlFrom, s.land].join('|');
   }
@@ -324,8 +357,9 @@ export class App {
       b.hidden = !this.tabVisible(tb);
       b.setAttribute('aria-selected', String(this.tab === tb));
     }
-    if (!this.tabVisible(this.tab)) this.tab = 'gen';
-    $('#qty').hidden = this.tab === 'tech' || s.erz[0] === 0;
+    if (s.region > 0 && !this.tabVisible(this.tab)) this.tab = 'gen';
+    $('.tabsrow').hidden = s.region === 0;
+    $('#qty').hidden = this.tab === 'tech' || s.erz[0] < 3;
     this.updateTabDots();
     const sig = this.signature();
     if (force || sig !== this.sig) {
@@ -357,7 +391,7 @@ export class App {
       if (s.ver[j] >= VMAX[j] && s.aus[j] < UPGRADE_MAX[j] && priceUp(s, g.ec, j) <= s.money) con = true;
     }
     const nl = g.nextLine();
-    const grid = (nl !== null && g.ec.lines[nl][2] <= s.region && g.ec.lines[nl][1] <= s.money) || (!s.gear && s.money >= 10 && s.erz[0] > 0);
+    const grid = nl !== null && g.ec.lines[nl][2] <= s.region && g.ec.lines[nl][1] <= s.money;
     let tech = false;
     for (const id of ['nw', 'ing', 'kupfer', 'akkus', 'leitstelle', 'bautrupp', 'vorsprung'] as const) { const c = g.techCost(id); if (c !== null && c <= g.meta.patents) tech = true; }
     dot('gen', gen && this.tab !== 'gen');
@@ -368,6 +402,7 @@ export class App {
 
   // ---------------- cards ----------------
   buildCards(): Card[] {
+    if (this.g.s.region === 0) return this.startCards();
     switch (this.tab) {
       case 'gen': return this.genCards();
       case 'con': return this.conCards();
@@ -396,13 +431,6 @@ export class App {
     const lang = getLang();
     const out: Card[] = [];
     const N = names();
-    const crankUps = (): void => {
-      for (const which of ['gear', 'flywheel'] as const) {
-        if (which === 'gear' ? s.gear : s.flywheel) continue;
-        out.push(this.simpleCard(ICON.crank, which === 'gear' ? t('gearing') : t('flywheel'), which === 'gear' ? t('gearingDesc') : t('flywheelDesc'),
-          which === 'gear' ? 10 : 40, () => g.buyCrankUpgrade(which), 'crank-' + which));
-      }
-    };
     for (let i = 0; i < 8; i++) {
       const e = g.ec.erz[i];
       if (e.r > s.region) {
@@ -436,9 +464,9 @@ export class App {
           const total = genPower(s, g.ec, i, e.kind === 'wind' ? 1 : s.last.wind, e.kind === 'sun' ? 0.382 : 1) * (1 - loss);
           setText(card.querySelector('.cnt') as HTMLElement, String(n));
           const next = MILESTONES.find((m) => m > n);
-          setText(card.querySelector('.ms') as HTMLElement, next ? `×2 @${next}` : '');
+          setText(card.querySelector('.ms') as HTMLElement, next ? t('doubleAt', { n: next }) : '');
           (card.querySelector('.ms') as HTMLElement).hidden = !next;
-          setText(card.querySelector('.st') as HTMLElement, `+${watt(each, lang)} · Σ ${watt(total, lang)}`);
+          setText(card.querySelector('.st') as HTMLElement, `+${watt(each, lang)} ${t('each')} · ${t('total')} ${watt(total, lang)}`);
           toggle(card, 'gaswarn', isGas && !s.gasBuilt);
           const sa = card.querySelector('.sa') as HTMLElement | null;
           if (sa) sa.hidden = s.gasBuilt;
@@ -448,8 +476,7 @@ export class App {
           setHTML(btn, confirming ? `<span>${t('tapAgain')}</span>` : sr(`${t('buy')} ${this.genName(i)}:`) + `${cnt > 1 ? `<small>×${cnt}</small>` : ''}${this.priceHTML(price)}` + sr(`${t('thaler')}, ${t('adds', { x: watt(each * cnt, lang) })}`));
         },
       });
-      if (i === 0 && s.erz[0] === 0 && s.region === 0) { crankUps(); break; }
-      if (i === 0 && s.region === 0 && s.erz[0] > 0 && (!s.gear || !s.flywheel)) crankUps();
+      if (i === 0 && s.region === 0) break;
     }
     return out;
   }
@@ -477,30 +504,46 @@ export class App {
     return { el: card, update: () => undefined };
   }
 
+  /** the hut (region 0): one list without tabs: windmill, bulb, line to the hamlet (05 3.1, 3.4) */
+  startCards(): Card[] {
+    const s = this.g.s;
+    const out: Card[] = [];
+    out.push(...this.genCards().slice(0, 1));
+    if (s.erz[0] > 0) out.push(this.conCard(0));
+    if (s.erz[0] > 0 && s.ver[0] >= 2) out.push(this.regionCard());
+    return out;
+  }
+
+  regionCard(): Card {
+    const g = this.g;
+    const s = g.s;
+    const N = names();
+    const lang = getLang();
+    const k = s.region + 1;
+    const card = h('div', 'card');
+    card.setAttribute('role', 'listitem');
+    const isl = g.ec.land.mech.islands?.includes(k);
+    card.innerHTML = `<div class="ic">${ICON.sub}</div><div><div class="nm"><span>${esc(t('toRegion', { x: N.lineTo[k] }))}</span></div><div class="st">${isl ? esc(t('subseaCable')) + ' · ' : ''}<span class="pr"></span></div><div class="pbar"><i></i></div></div><div class="btns"></div>`;
+    const btn = this.buyBtn('region', () => g.buyRegion() === 'ok', false);
+    card.querySelector('.btns')!.appendChild(btn);
+    return {
+      el: card,
+      update: () => {
+        const p = g.ec.region[k];
+        setText(card.querySelector('.pr') as HTMLElement, `${num(Math.min(s.money, p), lang)} / ${num(p, lang)}`);
+        (card.querySelector('.pbar i') as HTMLElement).style.width = `${Math.min(100, Math.floor((s.money / p) * 100))}%`;
+        toggle(btn, 'no', p > s.money || s.erz[0] === 0);
+        setHTML(btn, sr(`${t('toRegion', { x: N.lineTo[k] })}:`) + this.priceHTML(p) + sr(t('thaler')));
+      },
+    };
+  }
+
   conCards(): Card[] {
     const g = this.g;
     const s = g.s;
     const N = names();
     const out: Card[] = [];
-    // substation to the next region
-    if (s.region < 8) {
-      const k = s.region + 1;
-      const card = h('div', 'card');
-      card.setAttribute('role', 'listitem');
-      const isl = g.ec.land.mech.islands?.includes(k);
-      card.innerHTML = `<div class="ic">${ICON.sub}</div><div><div class="nm"><span>${esc(t('toRegion', { x: N.r[k] }))}</span></div><div class="st">${isl ? esc(t('subseaCable')) + ' · ' : ''}<span class="pr"></span></div></div><div class="btns"></div>`;
-      const btn = this.buyBtn('region', () => g.buyRegion() === 'ok', false);
-      card.querySelector('.btns')!.appendChild(btn);
-      out.push({
-        el: card,
-        update: () => {
-          const p = g.ec.region[k];
-          setText(card.querySelector('.pr') as HTMLElement, `${Math.min(100, Math.floor((s.money / p) * 100))} %`);
-          toggle(btn, 'no', p > s.money || s.erz[0] === 0);
-          setHTML(btn, sr(`${t('toRegion', { x: N.r[k] })}:`) + this.priceHTML(p) + sr(t('thaler')));
-        },
-      });
-    }
+    if (s.region < 8) out.push(this.regionCard());
     const order: number[] = [];
     for (let j = s.region; j >= 0; j--) order.push(j);
     const done = order.filter((j) => s.ver[j] >= VMAX[j] && s.aus[j] >= UPGRADE_MAX[j]);
@@ -592,7 +635,7 @@ export class App {
           if (b.needs && b.bundle) {
             pk.hidden = false;
             const total = b.price + b.bundle.genCost;
-            const what = b.bundle.gens.map(([i, c]) => `${c} ${c === 1 ? this.genName(i).toLowerCase() : this.genPlural(i)}`).join(' + ');
+            const what = b.bundle.gens.map(([i, c]) => `${c} ${c === 1 ? (getLang() === 'de' ? this.genName(i) : this.genName(i).toLowerCase()) : this.genPlural(i)}`).join(' + ');
             setHTML(pk, sr(`${t('buy')} ${N.c[j]}`) + `<span>${t('withPower')} ${num(total, lang)}</span><small>${esc(what)}</small>` + sr(t('thaler')));
             toggle(pk, 'no', total > s.money);
             warn.hidden = true;
@@ -622,17 +665,11 @@ export class App {
     const lineName = (k: number): string => t(('line' + k) as 'line0');
     if (nl !== null) {
       if (g.ec.lines[nl][2] <= s.region) {
-        const card = this.simpleCard(ICON.line, lineName(nl), `${t('lossNow', { x: Math.round(g.ec.lines[s.leit][0] * 100) + ' %' })} → ${Math.round(g.ec.lines[nl][0] * 100)} %`,
+        const card = this.simpleCard(ICON.line, lineName(nl), `${t('lossNow', { x: Math.round(g.ec.lines[s.leit][0] * 100) + ' %' })} – ${Math.round(g.ec.lines[nl][0] * 100)} %`,
           g.ec.lines[nl][1], () => g.buyLine(), 'line');
         out.push(card);
       } else out.push(this.lockCard(ICON.line, lineName(nl), t('unlocksWith', { x: N.r[g.ec.lines[nl][2]] })));
     } else out.push(this.lockCard(ICON.line, lineName(s.leit), t('lossNow', { x: Math.round(g.ec.lines[s.leit][0] * 100) + ' %' })));
-    // crank
-    if (s.erz[0] > 0 && (!s.gear || !s.flywheel) && s.region > 0) {
-      sect(t('crank'));
-      if (!s.gear) out.push(this.simpleCard(ICON.crank, t('gearing'), t('gearingDesc'), 10, () => g.buyCrankUpgrade('gear'), 'gear'));
-      if (!s.flywheel) out.push(this.simpleCard(ICON.crank, t('flywheel'), t('flywheelDesc'), 40, () => g.buyCrankUpgrade('flywheel'), 'fly'));
-    }
     // mechanics
     const M = g.ec.land.mech;
     const mechs: Card[] = [];
@@ -735,13 +772,13 @@ export class App {
         // wind forecast: exact (the wind formula is deterministic), dithered
         const cv = el.querySelector('#r-wind') as HTMLCanvasElement;
         const c2 = cv.getContext('2d')!;
-        c2.fillStyle = '#060914'; c2.fillRect(0, 0, 240, 40);
+        c2.fillStyle = '#EAE2CC'; c2.fillRect(0, 0, 240, 40);
         const L = landById(s.land);
         for (let x = 0; x < 240; x++) {
           const tt = s.t + (x / 240) * 1800;
           const w = 1 + L.amp * Math.sin(2 * Math.PI * (tt / 1700 + s.windPhase));
           const hgt = Math.round((w / (1 + L.amp)) * 34);
-          for (let y = 0; y < hgt; y++) if ((x + y) % 2 === 0 || y === hgt - 1) { c2.fillStyle = y === hgt - 1 ? '#6f86ff' : '#2b3a7a'; c2.fillRect(x, 39 - y, 1, 1); }
+          for (let y = 0; y < hgt; y++) if ((x + y) % 2 === 0 || y === hgt - 1) { c2.fillStyle = y === hgt - 1 ? '#1C1A16' : '#7F7666'; c2.fillRect(x, 39 - y, 1, 1); }
         }
       },
     };
@@ -823,11 +860,8 @@ export class App {
       if (!e) { e = make(); host.appendChild(e); this.markers.set(key, e); }
       return e;
     };
-    const ins = m.insets;
-    const clampPos = (x: number, y: number, w: number, hh: number): [number, number] => [
-      Math.max(ins.left + w / 2 + 8, Math.min(m.cssW - ins.right - w / 2 - 8, x)),
-      Math.max(ins.top + hh / 2 + 8, Math.min(m.cssH - ins.bottom - hh / 2 - 8, y)),
-    ];
+    // markers stay between the header and the drawer (visible part of the map)
+    const clampPos = (x: number, y: number, w: number, hh: number): [number, number] => m.clampToVisible(x, y, 8, w, hh);
     // region labels
     for (let k = 1; k <= Math.min(8, s.region + 1); k++) {
       const e = get('rl' + k, () => h('div', 'rlabel'));
@@ -835,13 +869,14 @@ export class App {
       const [x, y] = m.worldToCss(wx, wy);
       e.style.left = `${x}px`; e.style.top = `${y}px`;
       setText(e, N.r[k]);
-      e.hidden = k > s.region || m.zoom < 0.25 && k < s.region - 2;
+      e.hidden = k > s.region || m.zoom < 0.25 && k < s.region - 2 || !m.isVisible(x, y, 12);
       toggle(e, 'lit', s.ver[k] > 0);
       toggle(e, 'day', m.isDayAt(wx - 80) || m.isDayAt(wx + 80));
       toggle(e, 'short', s.last.shortage && m.isDayAt(wx));
     }
     // next substation marker
-    if (s.region < 8 && s.erz[0] > 0) {
+    // in the first sheet the hamlet shows up once the hut has its second bulb (05 3.4)
+    if (s.region < 8 && s.erz[0] > 0 && (s.region > 0 || s.ver[0] >= 2)) {
       const k = s.region + 1;
       const e = get('sub', () => {
         const b = h('button', 'marker sub');
@@ -860,7 +895,7 @@ export class App {
       const [x, y] = clampPos(x0, y0, w, hh);
       e.style.left = `${x}px`; e.style.top = `${y}px`;
       const C = 2 * Math.PI * 15;
-      setHTML(e, `<svg class="ringw" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="hsl(228 35% 24%)" stroke-width="3"/><circle class="ring" cx="18" cy="18" r="15" fill="none" stroke="#f5b04a" stroke-width="3" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 18 18)"/></svg><span>${sr(t('substation'))}<em>${esc(N.r[k])}</em> ${num(p, lang)}${sr(t('thaler'))}</span>`);
+      setHTML(e, `<svg class="ringw" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="#CFC5AA" stroke-width="3"/><circle class="ring" cx="18" cy="18" r="15" fill="none" stroke="#8A4B00" stroke-width="3" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 18 18)"/></svg><span>${sr(t('substation'))}<em>${esc(N.r[k])}</em> ${num(p, lang)}${sr(t('thaler'))}</span>`);
       toggle(e, 'ready', frac >= 1);
     }
     // fault markers (crank at the gap)
@@ -873,10 +908,23 @@ export class App {
       });
       const pos = m.faultPos.get(f.region);
       if (pos) {
-        const [x, y] = m.worldToCss(pos[0], pos[1]);
-        e.style.left = `${x}px`; e.style.top = `${y - 36}px`;
-        e.hidden = x < 0 || y < 0 || x > m.cssW || y > m.cssH;
+        const [x0, y0] = m.worldToCss(pos[0], pos[1]);
+        const [x, y] = clampPos(x0, y0 - 36, 52, 52);
+        e.style.left = `${x}px`; e.style.top = `${y}px`;
+        e.hidden = false;
       } else e.hidden = true;
+    }
+    // the capital is far away: an edge mark shows the way once the cities are near
+    if (s.region >= 4 && s.region < 8) {
+      const e = get('cap', () => { const d = h('div', 'edgem'); d.setAttribute('aria-hidden', 'true'); d.innerHTML = '<i>→</i><span></span>'; return d; });
+      const [wx, wy] = m.map.regions[8].label;
+      const em = m.edgeMarker(wx, wy, 10, 120, 30);
+      e.hidden = em.inside;
+      if (!em.inside) {
+        e.style.left = `${em.x}px`; e.style.top = `${em.y}px`;
+        (e.firstElementChild as HTMLElement).style.transform = `rotate(${em.angle}rad)`;
+        setText(e.lastElementChild as HTMLElement, t('capitalEdge'));
+      }
     }
     // ball lightning hit area
     if (s.ball && m.ballPos) {
@@ -888,6 +936,8 @@ export class App {
       });
       const [x, y] = m.worldToCss(m.ballPos[0], m.ballPos[1]);
       e.style.left = `${x}px`; e.style.top = `${y}px`;
+      // under the header or the drawer the chip takes over
+      e.hidden = !m.isVisible(x, y, 24);
     }
     for (const [k, e] of this.markers) if (!used.has(k)) { e.remove(); this.markers.delete(k); }
     this.updateChips(now);
@@ -923,7 +973,7 @@ export class App {
         const a0 = (i / 5) * 2 * Math.PI + 0.08;
         const a1 = ((i + 1) / 5) * 2 * Math.PI - 0.08;
         const p = (a: number): string => `${20 + 16 * Math.sin(a)} ${20 - 16 * Math.cos(a)}`;
-        return `<path d="M${p(a0)} A16 16 0 0 1 ${p(a1)}" fill="none" stroke="${i < f.taps ? '#f5b04a' : 'hsl(228 35% 34%)'}" stroke-width="4"/>`;
+        return `<path d="M${p(a0)} A16 16 0 0 1 ${p(a1)}" fill="none" stroke="${i < f.taps ? '#8A4B00' : '#CFC5AA'}" stroke-width="4"/>`;
       };
       const crew = g.crewIn(f);
       b.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true">${[0, 1, 2, 3, 4].map(seg).join('')}</svg><span>${esc(f.storm ? t('storm', { n: 5 }) : t('lineDown', { n: 5 }))}<small>${esc(N.r[f.region])}${crew !== null ? ' · ' + esc(t('crewIn', { x: fclock(crew) })) : ''}</small></span>`;
@@ -931,8 +981,8 @@ export class App {
       box.appendChild(b);
     }
     if (ballOutside && s.faults.length < 2) {
-      const b = h('button', 'chip');
-      b.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="5" fill="#ffe6b0"/>${Array.from({ length: 12 }, (_, i) => `<circle cx="${20 + 11 * Math.cos(i * 0.5236)}" cy="${20 + 11 * Math.sin(i * 0.5236)}" r="1.2" fill="#ffe6b0"/>`).join('')}</svg><span>${esc(t('ballChip'))}</span>`;
+      const b = h('button', 'chip calm');
+      b.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="5" fill="#8A4B00"/>${Array.from({ length: 12 }, (_, i) => `<circle cx="${20 + 11 * Math.cos(i * 0.5236)}" cy="${20 + 11 * Math.sin(i * 0.5236)}" r="1.2" fill="#8A4B00"/>`).join('')}</svg><span>${esc(t('ballChip'))}</span>`;
       b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.catchBall(); });
       b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') this.catchBall(); });
       box.appendChild(b);
@@ -958,6 +1008,8 @@ export class App {
     const btn = $('#crankbtn');
     const show = s.erz[0] === 0 || (s.faults.length > 0 && this.isPhone());
     toggle(btn, 'hide', !show);
+    // during a fault (after the first windmill) the crank is a small button at the side, not a centrepiece
+    toggle(btn, 'fault', s.erz[0] > 0);
     btn.setAttribute('aria-hidden', String(!show));
     (btn as HTMLButtonElement).tabIndex = show ? 0 : -1;
     // hand hint after 5 s without a tap in phase 1
@@ -982,7 +1034,7 @@ export class App {
     let pinchZi = 0;
     let lastTap = 0;
     wrap.addEventListener('pointerdown', (e) => {
-      if ((e.target as HTMLElement).closest('button')) return;
+      if ((e.target as HTMLElement).closest('button, #hud')) return; // the header (bar, quest line) is not map
       wrap.setPointerCapture(e.pointerId);
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       if (ptrs.size === 1) { down = [e.clientX, e.clientY]; moved = false; }

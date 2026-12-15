@@ -134,7 +134,9 @@ export function makeMap(land: LandDef): MapData {
   const add = (type: number, n: number, f: (i: number) => [number, number]): void => {
     for (let i = 0; i < n; i++) { const [x, y] = f(i); slots.push({ type, idx: i, x, y }); }
   };
-  add(0, 12, (i) => [250 + (i % 6) * 17, 650 + Math.floor(i / 6) * 22 + (i % 2) * 6]);
+  // the first windmill stands right next to the hut (hut drawing: x 286..298, y 687..701), clear of its roof
+  // and rotor (05-ueberarbeitung.md 4.4: about 284,688)
+  add(0, 12, (i) => (i === 0 ? [280, 686] : [250 + (i % 6) * 17, 650 + Math.floor(i / 6) * 22 + (i % 2) * 6]));
   add(1, 10, (i) => { const x = 360 + i * 34; return [x, river ? riverY(river, x) - 2 : 900 + i]; });
   add(2, 10, (i) => [430 + (i % 5) * 22, 905 + Math.floor(i / 5) * 18]);
   add(3, 8, (i) => { const x = 820 + i * 60; return [x, river ? riverY(river, x) : 1000 + (i % 2) * 20]; });

@@ -46,7 +46,7 @@ export const ICON = {
   dike: S('<path d="M4 30h14l6-10h16"/><path d="M4 36c4-2 8 2 12 0" stroke-dasharray="3 2"/>'),
   cool: S('<path d="M22 6v32M8 14l28 16M36 14L8 30"/>'),
   pass: S('<path d="M4 36l10-20 8 10 8-14 10 24"/><path d="M14 22h16" stroke="#f5b04a"/>'),
-  star: (on: boolean): string => `<svg class="star" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.8l2.4 5.2 5.7.6-4.3 3.8 1.2 5.6L10 14.1 5 17l1.2-5.6L1.9 7.6l5.7-.6z" fill="${on ? '#f5b04a' : 'none'}" stroke="#f5b04a" stroke-width="1.2"/></svg>`,
+  star: (on: boolean): string => `<svg class="star" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.8l2.4 5.2 5.7.6-4.3 3.8 1.2 5.6L10 14.1 5 17l1.2-5.6L1.9 7.6l5.7-.6z" fill="${on ? '#1C1A16' : 'none'}" stroke="#1C1A16" stroke-width="1.2"/></svg>`,
   check: '<svg class="sym" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
   tri: '<svg class="sym" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l6.5 12h-13z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 6.5v3.5M8 11.6v1" stroke="currentColor" stroke-width="1.6"/></svg>',
   bolt: '<svg class="sym" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 1L3 9h4.5L6 15l7-8.5H8.5z" fill="currentColor"/></svg>',

@@ -12,11 +12,14 @@ import {
 } from './save/storage';
 import { App } from './ui/app';
 import {
-  closeDialog, isOpen, openEnd, openImport, openLands, openMenu, openReturn, openStats, toast, type DialogHost,
+  closeDialog, isOpen, openEnd, openImport, openLands, openLegend, openMenu, openQuest, openReturn, openStats, toast, type DialogHost,
 } from './ui/dialogs';
+import { Guide } from './ui/guide';
+import { quest } from './core/quest';
 import { ICON } from './ui/icons';
 import { WorldView } from './ui/world';
 import { wDecide } from './core/world';
+import { priceGen } from './core/sim';
 import { $, h } from './ui/dom';
 
 const VERSION = `${__VERSION__} (${__BUILD__})`;
@@ -36,6 +39,10 @@ let speed = 1;
 let running = false;
 let lockLost = false;
 let world: WorldView | null = null;
+let guide: Guide | null = null;
+/** the loaded save had no grid book yet (older version): log everything quietly once */
+let needQuiet = false;
+let fewOn: boolean | null = null;
 
 function worldView(): WorldView {
   if (!world) {
@@ -75,13 +82,14 @@ function applySettings(): void {
   audio.muted = settings.muted;
   audio.applyVolumes();
   document.documentElement.classList.toggle('rm', reduceMotion());
+  document.documentElement.classList.toggle('plainfont', !!settings.plainFont);
   if (app) { app.sig = ''; app.buildQty(); relabel(); app.updateList(true); layout(); }
 }
 
 function relabel(): void {
   // static labels that depend on the language
   const cb = $('#crankbtn');
-  cb.setAttribute('aria-label', t('crank'));
+  cb.setAttribute('aria-label', `${t('holdHint')} – ${t('crank')}`);
   $('#crankbtn .lbl').textContent = t('holdHint');
   $('#mapwrap').setAttribute('aria-label', getLang() === 'de' ? 'Karte' : 'Map');
   $('#side').setAttribute('aria-label', getLang() === 'de' ? 'Bauen' : 'Build');
@@ -101,7 +109,25 @@ function layout(): void {
   const hud = $('#hud').getBoundingClientRect();
   const side = $('#side').getBoundingClientRect();
   const sheetCover = phone && window.matchMedia('(orientation: portrait)').matches ? Math.max(0, r.bottom - side.top) : 0;
-  map.insets = { top: hud.height, bottom: sheetCover, left: 0, right: 0 };
+  // everything that floats over the map: header, quest line, grid book line, cartouche, crank
+  let top = Math.max(0, hud.bottom - r.top);
+  let bottom = sheetCover;
+  const over = (sel: string): void => {
+    const el = document.querySelector<HTMLElement>(sel);
+    if (!el || el.hidden || el.offsetParent === null) return;
+    const b = el.getBoundingClientRect();
+    if (b.width === 0 || b.bottom <= r.top || b.top >= r.bottom) return;
+    if (b.top - r.top < r.bottom - b.bottom) top = Math.max(top, b.bottom - r.top);
+    else bottom = Math.max(bottom, r.bottom - b.top);
+  };
+  over('#quest');
+  if (phone) over('#crankbtn:not(.hide)');
+  const app_ = $('#app');
+  if (phone && sheetCover > 0) app_.style.setProperty('--sheetpx', `${Math.round(side.height)}px`);
+  else app_.style.removeProperty('--sheetpx');
+  wrap.style.setProperty('--hudh', `${Math.round(Math.max(0, hud.bottom - r.top))}px`);
+  wrap.style.setProperty('--mapbot', `${Math.round(sheetCover)}px`);
+  map.insets = { top: Math.min(top, r.height * 0.45), bottom: Math.min(bottom, r.height * 0.5), left: 0, right: 0 };
 }
 
 // ---------------- dialogs host ----------------
@@ -121,12 +147,16 @@ const host: DialogHost = {
     try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY === KEY ? 'nightgrid:save:prev' : SAVE_KEY + ':prev'); } catch { /* ignore */ }
     game = Game.fresh(1, newMeta());
     attachGame();
+    guide?.reset();
     save();
   },
   startLand: (id) => {
     const meta: Meta = game.meta;
     game = Game.fresh(id, meta);
     attachGame();
+    // a head start can begin with things already built: log them quietly, keep the cartouche
+    guide?.reset();
+    guide?.quiet('no');
     save();
   },
   applySettings: () => { applySettings(); save(); },
@@ -153,6 +183,10 @@ function catchUp(secs: number, presentSecs: number, showReturn: boolean): void {
   const endedNow = game.events.some((e) => e.type === 'ended');
   const showIt = showReturn && secs >= 60;
   if (showIt) game.events = game.events.filter((e) => e.type !== 'ended');
+  // lit moments during a catch-up are not shown one by one; the night report names them
+  const lit: number[] = [];
+  for (const e of game.events) if (e.type === 'lit') lit.push(e.region);
+  if (showIt) game.events = game.events.filter((e) => e.type !== 'lit');
   if (game.meta.world) {
     const wv = worldView();
     const n = Math.min(Math.floor(secs), 24 * 3600 + Math.floor(presentSecs));
@@ -165,15 +199,19 @@ function catchUp(secs: number, presentSecs: number, showReturn: boolean): void {
     const ctrl = game.s.region >= game.ec.controlFrom;
     const rule = t('awayRule', { p: `${Math.round((ctrl ? OFFLINE_AFTER : OFFLINE_BEFORE) * 100)} %`, h: `${(ctrl ? CAP_AFTER : CAP_BEFORE) / 3600} h` });
     // do not push away a dialog the player has open (e.g. an import)
-    if (!isOpen()) openReturn(host, report, rule, endedNow ? () => openEnd(host) : undefined);
+    const story = guide ? guide.quietAfterCatchUp() : null;
+    const q = app.questText(quest(game, app.qs));
+    const flicker = report.samples.length ? report.samples.filter((x) => x.S < x.D).length / report.samples.length : 0;
+    if (!isOpen()) openReturn(host, report, rule, { story, lit, quest: q, flicker }, endedNow ? () => openEnd(host) : undefined);
     else if (endedNow) setTimeout(() => openEnd(host), 0);
     if (report.storageNote) game.s.fillStorage = false;
-  }
+  } else guide?.quiet();
 }
 
 function startFrom(d: SaveData, fromImport = false): void {
   Object.assign(settings, defaultSettings(), d.settings ?? {});
   host.settings = settings;
+  if (!d.meta || !Array.isArray((d.meta as Meta).log)) needQuiet = true;
   const meta = { ...newMeta(), ...d.meta };
   game = new Game(d.s, meta);
   if (d.hist) game.hist = d.hist;
@@ -222,7 +260,12 @@ function frame(now: number): void {
   app.updateHud(now);
   app.updateMarkers(now);
   app.updateCrank(now);
+  // before the hamlet the drawer is only as tall as its few rows, the map gets the rest
+  const few = game.s.region === 0;
+  if (few !== fewOn) { fewOn = few; $('#app').classList.toggle('few', few); requestAnimationFrame(layout); }
   app.updateMoment(now);
+  guide?.tick(now);
+  if (n > 0 && game.meta.world && world) guide?.worldTick(world.w);
   if (now - lastSaveAt > 10000) save();
 }
 
@@ -300,8 +343,13 @@ function boot2(): void {
     openLands: () => openLands(host),
     openWorld: () => host.openWorld(),
     openEnd: () => openEnd(host),
+    openQuest: () => { const qq = app.q ?? quest(game, app.qs); openQuest(host, app.questText(qq), qq.k); },
+    openLegend: () => openLegend(host),
     save,
   });
+  guide = new Guide(() => game, map, (on) => { if (app.questOn !== on) { app.questOn = on; app.updateQuest(); layout(); } }, layout);
+  guide.paused = () => isOpen() || !!world?.open;
+  if (needQuiet) { needQuiet = false; guide.quiet(); }
   (app as unknown as { startAt: number }).startAt = performance.now();
   app.onLayout = layout;
   let persistAsked = false;
@@ -309,7 +357,7 @@ function boot2(): void {
     game.input(performance.now());
     audio.unlock();
     // ask once, on a real user action, that the browser keeps the save (web.dev: persistent storage)
-    if (!persistAsked && game.s.erz[0] > 0) { persistAsked = true; void navigator.storage?.persist?.().catch(() => undefined); }
+    if (!persistAsked && game.s.region >= 1) { persistAsked = true; void navigator.storage?.persist?.().catch(() => undefined); }
   };
   app.moneyShown = app.moneyFrom = game.s.money;
   relabel();
@@ -326,7 +374,10 @@ function boot2(): void {
   window.addEventListener('pointerdown', mark, { capture: true, passive: true });
   window.addEventListener('keydown', mark, { capture: true });
   window.addEventListener('resize', () => { layout(); app.buildQty(); world?.resize(); });
-  new ResizeObserver(() => layout()).observe($('#side'));
+  const ro = new ResizeObserver(() => layout());
+  ro.observe($('#side'));
+  ro.observe($('#hud'));
+  ro.observe($('#quest'));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') save();
     else { lastFrame = performance.now() - (Date.now() - hiddenAt); }
@@ -345,7 +396,10 @@ function boot2(): void {
       get game() { return game; }, app, map, settings, save, snapshot,
       speed: (x: number) => { speed = x; },
       run: (secs: number) => { for (let i = 0; i < secs; i++) game.second(performance.now()); app.onEvents(game.events.splice(0), performance.now()); app.sig = ''; app.updateList(true); map.syncSlots(game); },
-      load: (d: SaveData) => startFrom(d, true),
+      load: (d: SaveData) => { startFrom(d, true); if (needQuiet) { needQuiet = false; guide?.quiet(); } },
+      /** log everything that is already true without showing it (tests) */
+      quiet: () => guide?.quiet('yes'),
+      guide: () => guide,
       /** start land id (tests) */
       land: (id: number) => { game.meta.unlocked = 5; host.startLand(id); },
       /** stop saving in this tab (tests edit the stored save) */
@@ -357,9 +411,12 @@ function boot2(): void {
         for (let i = 0; i < secs && !game.s.ended; i++) {
           if (game.s.erz[0] < 1) game.taps += 3;
           game.second(now, { present: true });
+          // the simulation's player gets a ball lightning bonus at t=7 that the game has not: buy the first mill like a human
+          if (game.s.erz[0] === 0 && game.s.money >= priceGen(game.s, game.ec, 0)) game.buyGen(0, 1);
           if (game.s.t % 15 === 0) decide(game.s, game.ec, { automatic: false, maxBuys: 200, noGas });
         }
         game.events = game.events.filter((e) => e.type === 'ended');
+        guide?.quiet('yes');
         app.sig = ''; app.updateList(true); map.syncSlots(game); map.focusRegion(game, true);
       },
       catchUp: (secs: number, present = 0) => catchUp(secs, present, true),

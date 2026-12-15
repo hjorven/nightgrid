@@ -17,13 +17,14 @@ export interface Settings {
   qty: 1 | 10 | 100 | 'next' | 'max';
   sheet: number; // phone drawer snap 0..2
   homeHintSeen: boolean;
+  plainFont: boolean;
 }
 
 export function defaultSettings(): Settings {
   return {
     lang: null, vol: { master: 0.7, fx: 1, hum: 0.3, amb: 0.4 }, muted: false, vibration: true, textSize: 100,
     brighter: false, alwaysNight: false, reduceFlicker: false, reduceMotion: null, battery: false, shortcuts: true,
-    qty: 1, sheet: 1, homeHintSeen: false,
+    qty: 1, sheet: 1, homeHintSeen: false, plainFont: false,
   };
 }
 
@@ -77,6 +78,15 @@ export function parse(text: string): SaveData | null {
 export function migrate(d: SaveData): SaveData {
   if (d.v > SAVE_VERSION) return d;
   // v1 -> v2 would go here
+  // grid book and coach marks (optional, may come from an import code): keep only well-formed entries
+  const m = d.meta as unknown as Record<string, unknown> | undefined;
+  if (m) {
+    const log = Array.isArray(m.log) ? m.log : [];
+    m.log = log.filter((e): e is { k: string; land: number; t: number } => !!e && typeof (e as { k: unknown }).k === 'string' && (e as { k: string }).k.length < 24
+      && typeof (e as { land: unknown }).land === 'number' && typeof (e as { t: unknown }).t === 'number').slice(-300);
+    const seen = Array.isArray(m.seen) ? m.seen : [];
+    m.seen = seen.filter((x): x is string => typeof x === 'string' && x.length < 24).slice(0, 60);
+  }
   return d;
 }
 

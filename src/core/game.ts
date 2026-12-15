@@ -24,10 +24,15 @@ export interface Meta {
   world: import('./world').WorldState | null;
   worldDone: boolean;
   backupDot: boolean;
+  /** grid book: story keys with land (0 = world) and game time (05 2.5); optional for old saves */
+  log?: LogEntry[];
+  /** coach marks already shown */
+  seen?: string[];
 }
+export interface LogEntry { k: string; land: number; t: number }
 
 export function newMeta(): Meta {
-  return { patents: 0, techs: noTechs(), lands: {}, unlocked: 1, world: null, worldDone: false, backupDot: false };
+  return { patents: 0, techs: noTechs(), lands: {}, unlocked: 1, world: null, worldDone: false, backupDot: false, log: [], seen: [] };
 }
 
 export type GameEvent =

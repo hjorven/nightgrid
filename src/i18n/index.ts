@@ -11,6 +11,7 @@ const NAMES = {
     gp: ['windmills', 'watermills', 'steam engines', 'hydro plants', 'gas plants', 'solar fields', 'wind farms', 'tidal plants'],
     s: ['Battery hall', 'Pumped storage', 'Hydrogen storage'],
     lands: ['Vale', 'Coastland', 'Dunes', 'Highlands', 'Isles'],
+    lineTo: ['to the hut', 'to the hamlet', 'to the valley farms', 'to the river villages', 'to the industrial plain', 'to the small towns', 'to the railway land', 'to the cities', 'to the capital'],
     tide: 'Tidal basin', tidep: 'tidal basins',
     up: [
       ['Reading lamp', 'Two lamps', 'Lamp and radio'],
@@ -32,6 +33,7 @@ const NAMES = {
     gp: ['Windräder', 'Wassermühlen', 'Dampfmaschinen', 'Wasserkraftwerke', 'Gaskraftwerke', 'Solarfelder', 'Windparks', 'Gezeitenwerke'],
     s: ['Akkuhalle', 'Pumpspeicher', 'Wasserstoffspeicher'],
     lands: ['Talland', 'Küstenland', 'Wüstenland', 'Bergland', 'Inselreich'],
+    lineTo: ['zur Hütte', 'zum Weiler', 'zu den Talhöfen', 'zu den Flussdörfern', 'zur Industrieebene', 'zu den Kleinstädten', 'ins Bahnland', 'zu den Großstädten', 'zur Hauptstadt'],
     tide: 'Gezeitenbecken', tidep: 'Gezeitenbecken',
     up: [
       ['Leselampe', 'Zwei Lampen', 'Lampe und Radio'],
