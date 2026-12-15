@@ -1,0 +1,132 @@
+import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+type NG = { game: { s: { money: number; erz: number[]; t: number; land: number }; meta: { world: unknown } }; autoplay: (n: number) => void; world: (n: number) => void; save: () => void };
+const ng = (p: Page) => p.evaluate(() => (window as unknown as { __ng: NG }).__ng !== undefined);
+
+function watchErrors(p: Page): string[] {
+  const errs: string[] = [];
+  p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('pageerror', (e) => errs.push(e.message));
+  return errs;
+}
+
+async function open(p: Page, q = ''): Promise<void> {
+  await p.goto('/?test=1' + q);
+  await expect.poll(() => ng(p)).toBe(true);
+}
+
+test.beforeEach(async ({ page }) => { await page.addInitScript(() => { if (!sessionStorage.getItem('keep')) localStorage.clear(); }); });
+
+test('start screen: crank earns, first windmill can be bought, no errors', async ({ page }) => {
+  const errs = watchErrors(page);
+  await open(page);
+  await expect(page.locator('#crankbtn')).toBeVisible();
+  for (let i = 0; i < 40; i++) await page.locator('#crankbtn').dispatchEvent('pointerdown', { button: 0 });
+  await page.locator('#crankbtn').dispatchEvent('pointerup');
+  await expect.poll(async () => page.evaluate(() => (window as unknown as { __ng: NG }).__ng.game.s.money), { timeout: 15000 }).toBeGreaterThan(1);
+  await page.evaluate(() => { (window as unknown as { __ng: NG }).__ng.game.s.money += 10; });
+  await page.locator('[data-fid="gen0"]').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __ng: NG }).__ng.game.s.erz[0])).toBe(1);
+  expect(errs).toEqual([]);
+});
+
+test('save survives a reload', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { const n = (window as unknown as { __ng: NG }).__ng; n.autoplay(900); n.save(); sessionStorage.setItem('keep', '1'); });
+  const t1 = await page.evaluate(() => (window as unknown as { __ng: NG }).__ng.game.s.t);
+  await page.reload();
+  await expect.poll(() => ng(page)).toBe(true);
+  const t2 = await page.evaluate(() => (window as unknown as { __ng: NG }).__ng.game.s.t);
+  expect(t2).toBeGreaterThanOrEqual(t1);
+});
+
+test('return screen after two hours away', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { const n = (window as unknown as { __ng: NG }).__ng; n.autoplay(1200); n.save(); sessionStorage.setItem('keep', '1'); });
+  await page.evaluate(() => {
+    (window as unknown as { __ng: { freeze: () => void } }).__ng.freeze();
+    const k = 'nightgrid:save';
+    const d = JSON.parse(localStorage.getItem(k)!);
+    d.savedAt -= 2 * 3600 * 1000; d.lastInputAt -= 2 * 3600 * 1000;
+    delete d.checksum;
+    // re-sign like storage.ts (FNV-1a)
+    const body = JSON.stringify(d);
+    let h = 0x811c9dc5; for (let i = 0; i < body.length; i++) { h ^= body.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    localStorage.setItem(k, JSON.stringify({ ...d, checksum: h.toString(16).padStart(8, '0') }));
+  });
+  await page.reload();
+  await expect(page.getByRole('dialog', { name: 'While you were away' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('German interface', async ({ page }) => {
+  await open(page, '&lang=de');
+  await expect(page.locator('#tab-gen')).toHaveText(/Erzeugen/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+});
+
+test('second tab is blocked and can take over', async ({ page, context }) => {
+  await open(page);
+  const p2 = await context.newPage();
+  await p2.goto('/?test=1');
+  await expect(p2.getByText('Nightgrid is open in another tab')).toBeVisible();
+  await p2.getByRole('button', { name: 'Play here' }).click();
+  await expect(page.getByText('Nightgrid is open in another tab')).toBeVisible({ timeout: 10000 });
+});
+
+test('accessibility: no serious axe violations on game and menu', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window as unknown as { __ng: NG }).__ng.autoplay(1500));
+  const r1 = await new AxeBuilder({ page }).exclude('#gl').analyze();
+  const bad1 = r1.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  expect(bad1.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`)).toEqual([]);
+  await page.locator('#menubtn').click();
+  const r2 = await new AxeBuilder({ page }).include('.dialog').analyze();
+  const bad2 = r2.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  expect(bad2.map((v) => v.id)).toEqual([]);
+});
+
+test('keyboard: space cranks, 1 buys a windmill, Escape opens the menu', async ({ page }, info) => {
+  test.skip(info.project.name !== 'pc');
+  await open(page);
+  await page.locator('body').click({ position: { x: 5, y: 500 } });
+  await page.evaluate(() => { (window as unknown as { __ng: NG }).__ng.game.s.money = 50; });
+  await page.keyboard.press('Digit1');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __ng: NG }).__ng.game.s.erz[0])).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+});
+
+test('text size 150 % keeps the buy list inside the screen', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { const n = (window as unknown as { __ng: NG & { settings: { textSize: number } } }).__ng; n.autoplay(3000); n.settings.textSize = 150; });
+  await page.locator('#menubtn').click();
+  await page.getByRole('button', { name: '150 %' }).click();
+  await page.keyboard.press('Escape');
+  const over = await page.evaluate(() => [...document.querySelectorAll('#side .card')].filter((c) => c.getBoundingClientRect().right > window.innerWidth + 1).length);
+  expect(over).toBe(0);
+  const docW = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(docW).toBeLessThanOrEqual(0);
+});
+
+test('phone drawer leaves the map visible', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone');
+  await open(page);
+  const side = await page.locator('#side').boundingBox();
+  const vh = page.viewportSize()!.height;
+  expect(side!.height / vh).toBeLessThan(0.4);
+});
+
+test('world grid opens, a link can be bought', async ({ page }) => {
+  const errs = watchErrors(page);
+  await open(page);
+  await page.evaluate(() => (window as unknown as { __ng: NG }).__ng.world(0));
+  await expect(page.locator('#globe')).toBeVisible();
+  const b = page.locator('button.buy[data-kind="cab"]').first();
+  await page.evaluate(() => { ((window as unknown as { __ng: NG }).__ng.game.meta.world as { money: number }).money = 1e5; });
+  await b.click();
+  await expect(page.locator('.wland').nth(5)).toContainText('1/6');
+  expect(errs).toEqual([]);
+});

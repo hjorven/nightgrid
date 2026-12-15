@@ -24,6 +24,9 @@ export interface AppHooks {
   save: () => void;
 }
 
+/** visually hidden text for screen readers, so the accessible name contains the visible text (WCAG 2.5.3) */
+function sr(x: string): string { return `<span class="sr"> ${esc(x)} </span>`; }
+
 export class App {
   tab: Tab = 'gen';
   cards: Card[] = [];
@@ -442,8 +445,7 @@ export class App {
           const confirming = isGas && !s.gasBuilt && this.gasConfirm > performance.now();
           toggle(btn, 'confirm', confirming);
           toggle(btn, 'no', !confirming && price > s.money);
-          setHTML(btn, confirming ? `<span>${t('tapAgain')}</span>` : `${cnt > 1 ? `<small>×${cnt}</small>` : ''}${this.priceHTML(price)}`);
-          btn.setAttribute('aria-label', t('ariaBuy', { n: cnt, x: this.genName(i), p: full(price, lang), e: t('adds', { x: watt(each * cnt, lang) }) }));
+          setHTML(btn, confirming ? `<span>${t('tapAgain')}</span>` : sr(`${t('buy')} ${this.genName(i)}:`) + `${cnt > 1 ? `<small>×${cnt}</small>` : ''}${this.priceHTML(price)}` + sr(`${t('thaler')}, ${t('adds', { x: watt(each * cnt, lang) })}`));
         },
       });
       if (i === 0 && s.erz[0] === 0 && s.region === 0) { crankUps(); break; }
@@ -463,8 +465,7 @@ export class App {
       update: () => {
         const p = typeof price === 'number' ? price : 0;
         toggle(btn, 'no', p > this.g.s.money);
-        setHTML(btn, this.priceHTML(p));
-        btn.setAttribute('aria-label', `${t('buy')} ${name}, ${full(p, getLang())} ${t('thaler')}`);
+        setHTML(btn, sr(`${t('buy')} ${name}:`) + this.priceHTML(p) + sr(t('thaler')));
       },
     };
   }
@@ -480,7 +481,6 @@ export class App {
     const g = this.g;
     const s = g.s;
     const N = names();
-    const lang = getLang();
     const out: Card[] = [];
     // substation to the next region
     if (s.region < 8) {
@@ -497,8 +497,7 @@ export class App {
           const p = g.ec.region[k];
           setText(card.querySelector('.pr') as HTMLElement, `${Math.min(100, Math.floor((s.money / p) * 100))} %`);
           toggle(btn, 'no', p > s.money || s.erz[0] === 0);
-          setHTML(btn, this.priceHTML(p));
-          btn.setAttribute('aria-label', `${t('toRegion', { x: N.r[k] })}, ${full(p, lang)} ${t('thaler')}`);
+          setHTML(btn, sr(`${t('toRegion', { x: N.r[k] })}:`) + this.priceHTML(p) + sr(t('thaler')));
         },
       });
     }
@@ -574,15 +573,13 @@ export class App {
           cnt = g.conCount(j, this.qty);
           price = g.conPrice(j, cnt);
           setText(st, `+${num(inc, lang)}${t('perSec')} · +${watt(dem, lang)}`);
-          setHTML(btn, `${cnt > 1 ? `<small>×${cnt}</small>` : ''}${this.priceHTML(price)}`);
-          btn.setAttribute('aria-label', t('ariaBuy', { n: cnt, x: N.c[j], p: full(price, lang), e: t('adds', { x: watt(dem * cnt, lang) }) }));
+          setHTML(btn, sr(`${t('buy')} ${N.c[j]}:`) + `${cnt > 1 ? `<small>×${cnt}</small>` : ''}${this.priceHTML(price)}` + sr(`${t('thaler')}, ${t('adds', { x: watt(dem * cnt, lang) })}`));
         } else if (canUp) {
           kind = 'up';
           price = priceUp(s, ec, j);
           const upName = N.up[j][s.aus[j]] ?? '';
           setText(st, `${t('upgradeTier')} ${s.aus[j] + 1}: ${upName}`);
-          setHTML(btn, this.priceHTML(price));
-          btn.setAttribute('aria-label', `${t('upgradeTier')} ${s.aus[j] + 1} ${N.c[j]}, ${full(price, lang)} ${t('thaler')}, ${t('adds', { x: watt(n * dem, lang) })}`);
+          setHTML(btn, sr(`${t('upgradeTier')} ${s.aus[j] + 1} ${N.c[j]}:`) + this.priceHTML(price) + sr(`${t('thaler')}, ${t('adds', { x: watt(n * dem, lang) })}`));
         } else {
           setText(st, `${t('allConnected')} · ${watt(n * dem, lang)}`);
         }
@@ -596,8 +593,7 @@ export class App {
             pk.hidden = false;
             const total = b.price + b.bundle.genCost;
             const what = b.bundle.gens.map(([i, c]) => `${c} ${c === 1 ? this.genName(i).toLowerCase() : this.genPlural(i)}`).join(' + ');
-            setHTML(pk, `<span>${t('withPower')} ${num(total, lang)}</span><small>${esc(what)}</small>`);
-            pk.setAttribute('aria-label', `${t('buy')} ${N.c[j]} ${t('withPower')}: ${what}, ${full(total, lang)} ${t('thaler')}`);
+            setHTML(pk, sr(`${t('buy')} ${N.c[j]}`) + `<span>${t('withPower')} ${num(total, lang)}</span><small>${esc(what)}</small>` + sr(t('thaler')));
             toggle(pk, 'no', total > s.money);
             warn.hidden = true;
           } else {
@@ -864,9 +860,8 @@ export class App {
       const [x, y] = clampPos(x0, y0, w, hh);
       e.style.left = `${x}px`; e.style.top = `${y}px`;
       const C = 2 * Math.PI * 15;
-      setHTML(e, `<svg class="ringw" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="hsl(228 35% 24%)" stroke-width="3"/><circle class="ring" cx="18" cy="18" r="15" fill="none" stroke="#f5b04a" stroke-width="3" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 18 18)"/></svg><span><em>${esc(N.r[k])}</em>${num(p, lang)}</span>`);
+      setHTML(e, `<svg class="ringw" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="hsl(228 35% 24%)" stroke-width="3"/><circle class="ring" cx="18" cy="18" r="15" fill="none" stroke="#f5b04a" stroke-width="3" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 18 18)"/></svg><span>${sr(t('substation'))}<em>${esc(N.r[k])}</em> ${num(p, lang)}${sr(t('thaler'))}</span>`);
       toggle(e, 'ready', frac >= 1);
-      e.setAttribute('aria-label', `${t('toRegion', { x: N.r[k] })}, ${full(p, lang)} ${t('thaler')}`);
     }
     // fault markers (crank at the gap)
     for (const f of s.faults) {
