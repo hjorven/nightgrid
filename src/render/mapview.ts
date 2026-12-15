@@ -175,9 +175,16 @@ export class MapView {
     this.clampCam();
   }
 
+  /** keep the view on the map: no empty space beyond the edges (centre the map when it is smaller than the view) */
+  clampPoint(p: [number, number], zi = this.zi): [number, number] {
+    const hw = this.W / 2 / ZOOMS[zi];
+    const hh = this.H / 2 / ZOOMS[zi];
+    const cl = (v: number, half: number, size: number): number => (half * 2 >= size ? size / 2 : Math.max(half, Math.min(size - half, v)));
+    return [cl(p[0], hw, WW), cl(p[1], hh, WH)];
+  }
+
   clampCam(): void {
-    this.cam[0] = Math.max(0, Math.min(WW, this.cam[0]));
-    this.cam[1] = Math.max(0, Math.min(WH, this.cam[1]));
+    this.cam = this.clampPoint(this.cam);
   }
 
   /** bounding box of owned regions and the next one */
@@ -205,6 +212,8 @@ export class MapView {
     const offY = ((this.insets.top - this.insets.bottom) / 2) * this.apx / ZOOMS[zi];
     const offX = ((this.insets.left - this.insets.right) / 2) * this.apx / ZOOMS[zi];
     target[0] -= offX; target[1] -= offY;
+    const tc = this.clampPoint(target, zi);
+    target[0] = tc[0]; target[1] = tc[1];
     if (instant || game.s.region === 0) { this.zi = zi; this.cam = target; this.camTarget = null; }
     else { if (zi > this.zi) this.zi = zi; this.camTarget = target; }
   }
