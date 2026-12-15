@@ -261,3 +261,9 @@ svg.star{width:20px;height:20px}
 .wrow .buy{min-width:84px;min-height:40px}
 @media (max-width:599px){ .globeui{max-height:42%} .wgrid{grid-template-columns:1fr 1fr} .globehead{flex-wrap:wrap} .globehead .bar{order:3;flex-basis:100%} }
 .windc{height:40px}
+@media (orientation:portrait) and (max-width:599px){
+  #storebtn{display:none!important}
+  .clock{gap:4px;font-size:calc(10.5px*var(--fs))}
+  .clock b{font-size:calc(15px*var(--fs))}
+  .hudr{gap:6px}
+}

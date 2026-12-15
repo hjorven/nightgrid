@@ -7,7 +7,7 @@ export const de: Dict = {
   supply: 'Angebot', demand: 'Bedarf',
   inBand: 'im Korridor', tight: 'knapp', brownout: 'Mangel', surplus: 'Überschuss', exporting: 'Export',
   barLabel: 'Angebot gegen Bedarf',
-  qty: 'Menge', qtyNext: 'Bonus', qtyMax: 'Max',
+  qty: 'Menge', qtyNext: 'Nächste', qtyMax: 'Max',
   buy: 'Kaufen', withPower: '+ mit Strom', upgradeTier: 'Ausbaustufe', unlocksWith: 'Frei mit {x}',
   costsStarA: 'kostet Stern a', tapAgain: 'Nochmal – Stern a weg',
   allConnected: 'alle angeschlossen', perSec: '/s', of: 'von', connected: 'angeschlossen',

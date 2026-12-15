@@ -346,6 +346,8 @@ function boot2(): void {
       speed: (x: number) => { speed = x; },
       run: (secs: number) => { for (let i = 0; i < secs; i++) game.second(performance.now()); app.onEvents(game.events.splice(0), performance.now()); app.sig = ''; app.updateList(true); map.syncSlots(game); },
       load: (d: SaveData) => startFrom(d, true),
+      /** start land id (tests) */
+      land: (id: number) => { game.meta.unlocked = 5; host.startLand(id); },
       /** stop saving in this tab (tests edit the stored save) */
       freeze: () => { lockLost = true; },
       /** plays like the simulation's active player (buys every 15 s) */
