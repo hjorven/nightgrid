@@ -6,7 +6,8 @@ const ng = (p: Page) => p.evaluate(() => (window as unknown as { __ng: NG }).__n
 
 function watchErrors(p: Page): string[] {
   const errs: string[] = [];
-  p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  // WebKit (like real Safari) reports the Chromium-only viewport key "interactive-widget" as a console error; it is harmless there
+  p.on('console', (m) => { if (m.type() === 'error' && !/interactive-widget/.test(m.text())) errs.push(m.text()); });
   p.on('pageerror', (e) => errs.push(e.message));
   return errs;
 }
@@ -85,7 +86,7 @@ test('accessibility: no serious axe violations on game and menu', async ({ page 
   await page.locator('#menubtn').click();
   const r2 = await new AxeBuilder({ page }).include('.dialog').analyze();
   const bad2 = r2.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(bad2.map((v) => v.id)).toEqual([]);
+  expect(bad2.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(' ')} ${n.failureSummary ?? ''}`).join(' | ')}`)).toEqual([]);
 });
 
 test('keyboard: space cranks, 1 buys a windmill, Escape opens the menu', async ({ page }, info) => {
@@ -127,6 +128,12 @@ test('world grid opens, a link can be bought', async ({ page }) => {
   const b = page.locator('button.buy[data-kind="cab"]').first();
   await page.evaluate(() => { ((window as unknown as { __ng: NG }).__ng.game.meta.world as { money: number }).money = 1e5; });
   await b.click();
-  await expect(page.locator('.wland').nth(5)).toContainText('1/6');
+  const diag = await b.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    const w = (window as unknown as { __ng: NG }).__ng.game.meta.world as { money: number; cab: number[] };
+    return `rect ${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}x${Math.round(r.height)} hit ${hit?.tagName}.${(hit as HTMLElement | null)?.className} money ${w.money} cab ${w.cab.join()}`;
+  });
+  await expect(page.locator('.wland').nth(5), diag).toContainText('1/6');
   expect(errs).toEqual([]);
 });
