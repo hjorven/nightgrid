@@ -7,7 +7,7 @@ export const W_B = 40e9;
 export const W_SOL = 4e9;
 export const W_SOL_PRICE = 400;
 export const W_SOL_F = 1.06;
-export const W_SP = 4e9 * 60;
+export const W_SP = 4e9 * 120;
 export const W_SP_RATE = 4e9;
 export const W_SP_PRICE = 900;
 export const W_SP_F = 1.1;
@@ -17,7 +17,8 @@ export const W_CAB_PRICE = 2500;
 export const W_CAB_F = 2.6;
 export const W_CAB_MAX = 6;
 export const W_LOSS = 0.05;
-export const W_PRICE = 1.4e-9; // thaler per W and s (1.4 per GW)
+export const W_PRICE = 0.85e-9; // thaler per W and s (0.85 per GW)
+export const W_RAFFER = 8; // the proof day runs 8x once the forecast holds a full world day
 export const W_START = 2000;
 const VOLL_GEWICHT = 0.5;
 
@@ -181,6 +182,16 @@ export function wDecide(w: WorldState): void {
     if (!best || best.q <= 0 || best.p > w.money) return;
     wBuy(w, best.kind, best.k);
   }
+}
+
+/** first second in the next world day where a land falls short: { s, k, missing } or null (deterministic) */
+export function wForecast(w: WorldState): { s: number; k: number; missing: number } | null {
+  const charge = [...w.charge];
+  for (let i = 0; i < W_TAG; i++) {
+    const r = wStep(w, false, w.t + i, charge, 1);
+    for (let k = 0; k < W_N; k++) if (r.covered[k] < r.demand[k] - 1e-6 * 1e9) return { s: i, k, missing: r.demand[k] - r.covered[k] };
+  }
+  return null;
 }
 
 /** weakest land right now (lowest coverage), for the hint line */

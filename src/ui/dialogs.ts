@@ -293,7 +293,7 @@ function openReset(host: DialogHost): void {
 }
 
 // ---------------- return screen ----------------
-export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: string): void {
+export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: string, after?: () => void): void {
   const lang = getLang();
   const N = names();
   const g = host.game();
@@ -322,7 +322,7 @@ export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: strin
     go.textContent = t('continue');
     go.addEventListener('click', closeDialog);
     d.appendChild(go);
-  }, { label: t('away') });
+  }, { label: t('away'), onClose: after });
 }
 
 function drawStrip(cv: HTMLCanvasElement, samples: { S: number; D: number }[]): void {
@@ -389,9 +389,17 @@ export function openLands(host: DialogHost): void {
       const b = h('button', unlocked ? 'btn pri' : 'btn');
       b.disabled = !unlocked;
       b.textContent = !unlocked ? t('locked') : g.s.land === L.id && !g.s.ended ? t('continue') : lm?.done ? t('replay') : t('play');
+      let armed = false;
       b.addEventListener('click', () => {
+        if (g.s.land === L.id && !g.s.ended) { closeDialog(); return; }
+        if (!g.s.ended && !armed) {
+          // the running land would be lost: ask with a second tap
+          armed = true;
+          b.textContent = t('tapAgainLand', { x: N.lands[g.s.land - 1] });
+          b.classList.add('confirm');
+          return;
+        }
         closeDialog();
-        if (g.s.land === L.id && !g.s.ended) return;
         host.startLand(L.id);
       });
       c.appendChild(b);

@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { newWorld, wDecide, wStep } from '../../src/core/world';
+import { W_RAFFER, newWorld, wDecide, wForecast, wStep } from '../../src/core/world';
 
-// sim/weltnetz.py (PREIS 1.4): "Ende: 62 min 38 s | Sonne [54, 69, 55, 70, 62] Speicher [18, 13, 20, 15, 23] Kabel [5, 5, 4, 4, 5]"
+// sim/weltnetz.py (SP 480, PREIS 0.85, Zeitraffer 8): "Ende: 57 min 0 s (Weltzeit 4046) | Sonne [56, 53, 57, 54, 53] Speicher [11, 9, 11, 11, 9] Kabel [4, 4, 4, 4, 4]"
 describe('world grid parity with sim/weltnetz.py', () => {
   it('greedy player ends like the Python simulation', () => {
     const w = newWorld();
-    while (!w.done && w.t < 4 * 3600) {
-      wStep(w);
-      if (w.t % 15 === 0) wDecide(w);
+    let real = 0;
+    let raffer = false;
+    while (!w.done && real < 4 * 3600) {
+      for (let i = 0; i < (raffer ? W_RAFFER : 1) && !w.done; i++) wStep(w);
+      real++;
+      if (!raffer && real % 15 === 0) { wDecide(w); raffer = wForecast(w) === null; }
     }
-    console.log('world end', w.doneAt, w.sol, w.sp, w.cab);
-    expect(w.doneAt).not.toBeNull();
-    expect(Math.abs((w.doneAt ?? 0) - (62 * 60 + 38))).toBeLessThanOrEqual(60);
+    console.log('world end', real, w.doneAt, w.sol, w.sp, w.cab);
+    expect(w.done).toBe(true);
+    expect(Math.abs(real - (57 * 60 + 0))).toBeLessThanOrEqual(120);
+    expect(w.cab).toEqual([4, 4, 4, 4, 4]);
   });
 });

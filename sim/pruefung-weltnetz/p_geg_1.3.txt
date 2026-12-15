@@ -1,0 +1,4 @@
+[gierig] Ende: 69 min 49 s | erste Sekunde 100 %: 24 min 55 s | Sonne [53, 68, 55, 73, 61] Speicher [18, 24, 21, 16, 23] Kabel [5, 5, 5, 4, 4] | Ausgaben sol 1329958, sp 282233, kab 691932 | verdient 2540108
+Start des Ziel-Welttags: 57 min 50 s | letzter Kauf: 64 min 15 s | Wartezeit danach: 334 s | Ende mit Zeitraffer x8 für den Beweistag: 59 min 20 s
+Rückfall-Käufe (1-s-Prüfung): 0
+Abbrüche voller Serien (>60 s): t, Serienlänge, Fehlbetrag GW: [(2273, 98, np.float64(32.6)), (2420, 101, np.float64(32.6)), (2567, 104, np.float64(32.6)), (2714, 107, np.float64(12.76)), (2856, 105, np.float64(32.6)), (3001, 106, np.float64(32.6)), (3149, 110, np.float64(32.6)), (3435, 253, np.float64(32.6))] (9 insgesamt)

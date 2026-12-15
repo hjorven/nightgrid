@@ -34,6 +34,8 @@ export interface SaveData {
   s: State;
   meta: Meta;
   settings: Settings;
+  hist?: import('../core/game').HistEntry[];
+  absentSince?: number | null;
   checksum?: string;
 }
 

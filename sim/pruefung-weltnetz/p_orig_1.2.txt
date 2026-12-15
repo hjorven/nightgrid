@@ -1,0 +1,1 @@
+Ende: 77 min 0 s | Sonne [53, 67, 56, 73, 60] Speicher [19, 25, 20, 15, 22] Kabel [5, 5, 5, 4, 4] | verdient 2586541

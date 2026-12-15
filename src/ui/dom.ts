@@ -28,12 +28,20 @@ export function pressRepeat(btn: HTMLElement, fire: () => boolean | void, repeat
   let repeating = false;
   let iv = 150;
   let suppressClick = false;
-  const stop = (): void => { window.clearTimeout(timer); timer = 0; start = null; repeating = false; };
+  const stop = (): void => {
+    window.clearTimeout(timer); timer = 0; start = null; repeating = false;
+    window.removeEventListener('pointerup', stop, true);
+    window.removeEventListener('pointercancel', stop, true);
+  };
   btn.addEventListener('pointerdown', (e) => {
     if (!repeat || e.button > 0) return;
     start = [e.clientX, e.clientY];
     iv = 150;
+    // the list may be rebuilt while the finger is down: release anywhere stops the repeat
+    window.addEventListener('pointerup', stop, true);
+    window.addEventListener('pointercancel', stop, true);
     timer = window.setTimeout(function tick() {
+      if (!btn.isConnected) { stop(); return; }
       repeating = true;
       suppressClick = true;
       const ok = fire();

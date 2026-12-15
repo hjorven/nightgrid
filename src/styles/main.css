@@ -260,3 +260,4 @@ svg.star{width:20px;height:20px}
 .wrow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:calc(13px*var(--fs))}
 .wrow .buy{min-width:84px;min-height:40px}
 @media (max-width:599px){ .globeui{max-height:42%} .wgrid{grid-template-columns:1fr 1fr} .globehead{flex-wrap:wrap} .globehead .bar{order:3;flex-basis:100%} }
+.windc{height:40px}

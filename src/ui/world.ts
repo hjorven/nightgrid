@@ -1,6 +1,6 @@
 // World grid finale screen: globe (shader), head with coverage bar, list of purchases. 03-design.md 11.4.
 import {
-  W_CAB_MAX, W_LON, W_N, W_SOL, W_SP, W_TAG, newWorld, wBuy, wPrice, wStep, wWeakest, type WBuy, type WorldState,
+  W_CAB_MAX, W_LON, W_N, W_RAFFER, W_SOL, W_SP, W_TAG, newWorld, wBuy, wForecast, wPrice, wStep, wWeakest, type WBuy, type WorldState,
 } from '../core/world';
 import type { Meta } from '../core/game';
 import { GLMap } from '../render/gl';
@@ -59,6 +59,9 @@ export class WorldView {
   onClose: () => void = () => undefined;
   onDone: () => void = () => undefined;
   reduceMotion = false;
+  raffer = false;
+  forecast: { s: number; k: number; missing: number } | null = null;
+  forecastT = -999;
 
   constructor(public meta: Meta) {
     this.root = h('div');
@@ -180,6 +183,7 @@ export class WorldView {
   show(): void {
     this.open = true;
     this.root.hidden = false;
+    document.getElementById('app')?.setAttribute('inert', '');
     this.root.setAttribute('aria-label', t('world'));
     setText($('#wclose'), '');
     $('#wclose').innerHTML = ICON.close;
@@ -193,6 +197,7 @@ export class WorldView {
   hide(): void {
     this.open = false;
     this.root.hidden = true;
+    document.getElementById('app')?.removeAttribute('inert');
     this.onClose();
   }
 
@@ -222,8 +227,16 @@ export class WorldView {
   tick(factor = 1): boolean {
     const w = this.w;
     const was = w.done;
-    wStep(w, true, w.t, w.charge, 1, factor);
+    // the proof day runs in time-lapse once the forecast holds a whole world day (less motion: jump)
+    const n = this.raffer && !w.done && factor === 1 ? (this.reduceMotion ? W_TAG : W_RAFFER) : 1;
+    for (let i = 0; i < n && !w.done; i++) wStep(w, true, w.t, w.charge, 1, factor);
+    if (!w.done && !this.raffer && w.t - this.forecastT >= 5 && factor === 1) {
+      this.forecastT = w.t;
+      this.forecast = w.fullSince !== null || w.last.full ? wForecast(w) : null;
+      if ((w.fullSince !== null || w.last.full) && this.forecast === null) this.raffer = true;
+    }
     if (!was && w.done) {
+      this.raffer = false;
       this.meta.worldDone = true;
       this.spin = performance.now();
       this.onDone();
@@ -231,6 +244,9 @@ export class WorldView {
     }
     return false;
   }
+
+  /** after a purchase the forecast is stale */
+  invalidate(): void { this.forecastT = -999; }
 
   update(now: number): void {
     if (!this.open) return;
@@ -253,7 +269,13 @@ export class WorldView {
     const goal = w.done ? t('worldDone') : w.fullSince !== null ? `${duration(w.t - w.fullSince, lang)} / ${duration(W_TAG, lang)}` : t('worldGoal');
     setText($('#wstate'), goal);
     const weak = wWeakest(w);
-    setText($('#whint'), w.done ? t('freeMode') : weak !== null ? t('worldWeak', { x: N.lands[weak] }) : t('worldIntro'));
+    const fc = this.forecast;
+    let hint = t('worldIntro');
+    if (w.done) hint = t('freeMode');
+    else if (this.raffer) hint = t('worldProof', { n: W_RAFFER });
+    else if (weak !== null) hint = t('worldWeak', { x: N.lands[weak] });
+    else if (fc) hint = t('worldGap', { x: N.lands[fc.k], n: fc.s, w: watt(fc.missing, lang) });
+    setText($('#whint'), hint);
     // globe
     if (this.gl) {
       const sig = w.cab.join(',');
@@ -332,6 +354,7 @@ export class WorldView {
     b.setAttribute('aria-label', `${label}, ${effect}`);
     b.addEventListener('click', () => {
       if (!wBuy(this.w, kind, k)) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
+      else this.invalidate();
       this.listSig = '';
       this.updateList();
     });

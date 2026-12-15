@@ -306,7 +306,7 @@ export class Game {
     const n = q === 'max' ? this.genCount(i, 'max') : this.genCount(i, q);
     const cost = this.genPrice(i, n);
     if (cost > s.money) {
-      if (q === 'max' || q === 'next') {
+      if (q === 'max') {
         // buy as many as affordable
         let k = 0; let m = s.money;
         while (k < n && priceGen(s, ec, i, s.erz[i] + k) <= m) { m -= priceGen(s, ec, i, s.erz[i] + k); k++; }

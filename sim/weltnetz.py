@@ -8,11 +8,11 @@ Modell
   Speicher je Land (Kapazität SP Ws, Wirkungsgrad 85 %),
   Verbindungen im Ring zwischen Nachbarn (5 Strecken, Stufen mit doppelter Leistung).
 - Fluss: maximaler Fluss über das Netz (Quelle -> Land mit Überschuss, Land -> Senke mit Bedarf),
-  je Strecke Verlust VERL (vereinfacht: Abzug am Empfänger).
+  Verlust VERL einmal je Import (vereinfacht: Abzug am Empfänger, unabhängig von der Zahl der Sprünge).
 - Einnahmen je s: gedeckter Bedarf x PREIS.
 - Ziel: ein ganzer Weltentag (TAG s am Stück), in dem jedes Land voll gedeckt ist.
 - Spieler (aktiv): alle 15 s kauft er den Kauf mit dem besten Verhältnis (zusätzliche gedeckte Energie über
-  einen Tag, gemessen an 24 Stützstellen) / Preis, solange Geld reicht.
+  zwei Welttage in 15-s-Schritten ab dem echten Speicherstand, voll gedeckte Länder zählen extra) / Preis, solange Geld reicht.
 
 Aufruf: python3 sim/weltnetz.py [--zeigen] [--spieler gierig|gleichmaessig]
 """
@@ -26,7 +26,7 @@ B = 40.0           # Grundlast je Land
 SOL = 4.0          # Spitze je Sonnengürtel
 SOL_PREIS = 400.0
 SOL_FAKTOR = 1.06
-SP = 4.0 * 60      # Speicher je Stück: 4 GW für 60 s
+SP = 4.0 * 120     # Speicher je Stück: 4 GW für 120 s (Prüfung: 60 s machten Speicher zur Falle)
 SP_PREIS = 900.0
 SP_FAKTOR = 1.10
 ETA = 0.85
@@ -35,7 +35,8 @@ KAB_PREIS = 2500.0
 KAB_FAKTOR = 2.6   # Preis je Stufe
 KAB_MAX = 6
 VERL = 0.05
-PREIS = 1.4        # Taler je GW und s (ergibt ca. 62 min aktiv)
+PREIS = 0.85       # Taler je GW und s (mit Zeitraffer-Beweistag ca. 1 h aktiv)
+RAFFER = 8         # Beweistag läuft 8-fach, sobald die Prognose einen vollen Welttag sichert
 START = 2000.0
 VOLL_GEWICHT = 0.5
 
@@ -188,16 +189,35 @@ class Welt:
                 return
             self.kaufe(best[1], best[2])
 
-def lauf(spieler='gierig', zeigen=False):
+def prognose(w):
+    """erste Sekunde im nächsten Welttag, in der ein Land nicht voll gedeckt ist: (s, land, fehlt) oder None"""
+    lad = list(w.lad)
+    for i in range(TAG):
+        g, d, _ = w.schritt(echt=False, t=w.t + i, lad=lad)
+        for k in range(N):
+            if g[k] < d[k] - 1e-6:
+                return (i, k, d[k] - g[k])
+    return None
+
+def lauf(spieler='gierig', zeigen=False, takt=15):
+    """gibt die Welt und die echte Spielzeit (s) zurück; der Beweistag läuft im Zeitraffer"""
     w = Welt()
     log = []
-    while w.ende is None and w.t < 4 * 3600:
-        w.schritt()
-        if w.t % 15 == 0:
+    echt = 0
+    raffer = False
+    while w.ende is None and echt < 4 * 3600:
+        for _ in range(RAFFER if raffer else 1):
+            w.schritt()
+            if w.ende is not None:
+                break
+        echt += 1
+        if not raffer and echt % takt == 0:
             w.entscheide(spieler)
-        if zeigen and w.t % 300 == 0:
-            g, d, _ = w.schritt(echt=False)
-            log.append(f"{w.t//60:3d} min  Geld {w.geld:12.0f}  Sonne {w.sol}  Speicher {w.sp}  Kabel {w.kab}  Deckung {sum(g)/sum(d):.2f}")
+            raffer = prognose(w) is None
+        if zeigen and echt % 300 == 0:
+            g, d, _ = w.schritt(echt=False, lad=list(w.lad))
+            log.append(f"{echt//60:3d} min  Geld {w.geld:12.0f}  Sonne {w.sol}  Speicher {w.sp}  Kabel {w.kab}  Deckung {sum(g)/sum(d):.2f}")
+    w.echt = echt
     return w, log
 
 def param(argv):
@@ -212,5 +232,5 @@ if __name__ == '__main__':
     sp = 'gleichmaessig' if 'gleichmaessig' in sys.argv else 'gierig'
     w, log = lauf(sp, zeigen)
     for l in log: print(l)
-    e = w.ende
-    print(f"Ende: {e//60 if e else '-'} min {e%60 if e else ''} s | Sonne {w.sol} Speicher {w.sp} Kabel {w.kab} | verdient {w.verdient:.0f}")
+    e = w.echt if w.ende is not None else None
+    print(f"Ende: {e//60 if e else '-'} min {e%60 if e else ''} s (Weltzeit {w.ende}) | Sonne {w.sol} Speicher {w.sp} Kabel {w.kab} | verdient {w.verdient:.0f}")

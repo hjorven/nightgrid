@@ -51,7 +51,7 @@ function worldView(): WorldView {
 function snapshot(): SaveData {
   return {
     v: SAVE_VERSION, savedAt: Date.now(), lastInputAt: Date.now() - (performance.now() - game.lastInput),
-    s: game.s, meta: game.meta, settings,
+    s: game.s, meta: game.meta, settings, hist: game.hist.slice(-400), absentSince: game.absentSince,
   };
 }
 
@@ -110,9 +110,15 @@ const host: DialogHost = {
   settings,
   snapshot,
   version: VERSION,
-  load: (d) => { startFrom(d, true); save(); toast(t('continue')); },
+  load: (d) => {
+    startFrom(d, true);
+    setLang(detectLang(new URLSearchParams(), settings.lang));
+    applySettings();
+    save();
+    toast(t('continue'));
+  },
   reset: () => {
-    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY + ':prev'); localStorage.removeItem('nightgrid:save:prev'); } catch { /* ignore */ }
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY === KEY ? 'nightgrid:save:prev' : SAVE_KEY + ':prev'); } catch { /* ignore */ }
     game = Game.fresh(1, newMeta());
     attachGame();
     save();
@@ -144,6 +150,9 @@ function attachGame(): void {
 function catchUp(secs: number, presentSecs: number, showReturn: boolean): void {
   if (secs < 1) return;
   const report = game.catchUp(Math.floor(secs), Math.max(0, Math.floor(presentSecs)));
+  const endedNow = game.events.some((e) => e.type === 'ended');
+  const showIt = showReturn && secs >= 60;
+  if (showIt) game.events = game.events.filter((e) => e.type !== 'ended');
   if (game.meta.world) {
     const wv = worldView();
     const n = Math.min(Math.floor(secs), 24 * 3600 + Math.floor(presentSecs));
@@ -152,10 +161,12 @@ function catchUp(secs: number, presentSecs: number, showReturn: boolean): void {
   app.onEvents(game.events.splice(0), performance.now());
   map.syncSlots(game);
   app.sig = '';
-  if (showReturn && secs >= 60) {
+  if (showIt) {
     const ctrl = game.s.region >= game.ec.controlFrom;
     const rule = t('awayRule', { p: `${Math.round((ctrl ? OFFLINE_AFTER : OFFLINE_BEFORE) * 100)} %`, h: `${(ctrl ? CAP_AFTER : CAP_BEFORE) / 3600} h` });
-    openReturn(host, report, rule);
+    // do not push away a dialog the player has open (e.g. an import)
+    if (!isOpen()) openReturn(host, report, rule, endedNow ? () => openEnd(host) : undefined);
+    else if (endedNow) setTimeout(() => openEnd(host), 0);
     if (report.storageNote) game.s.fillStorage = false;
   }
 }
@@ -165,6 +176,8 @@ function startFrom(d: SaveData, fromImport = false): void {
   host.settings = settings;
   const meta = { ...newMeta(), ...d.meta };
   game = new Game(d.s, meta);
+  if (d.hist) game.hist = d.hist;
+  if (d.absentSince !== undefined) game.absentSince = d.absentSince;
   if (app) attachGame();
   if (!fromImport) {
     const secs = (Date.now() - d.savedAt) / 1000;
@@ -218,12 +231,20 @@ async function acquireLock(): Promise<boolean> {
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
   if (!locks) return true;
   return new Promise((resolve) => {
-    void locks.request('nightgrid-' + SAVE_KEY, { ifAvailable: true }, (lock) => {
+    locks.request('nightgrid-' + SAVE_KEY, { ifAvailable: true }, (lock) => {
       if (!lock) { resolve(false); return undefined; }
       resolve(true);
       return new Promise<void>(() => undefined); // hold until the page closes
-    });
+    }).catch(onLockStolen);
   });
+}
+
+/** another tab took the save over ("Play here" there): stop saving here at once */
+function onLockStolen(): void {
+  lockLost = true;
+  running = false;
+  closeDialog();
+  otherTabScreen();
 }
 
 function otherTabScreen(): void {
@@ -236,8 +257,11 @@ function otherTabScreen(): void {
   b.textContent = t('playHere');
   b.addEventListener('click', () => {
     const locks = (navigator as Navigator & { locks?: LockManager }).locks!;
-    void locks.request('nightgrid-' + SAVE_KEY, { steal: true }, () => new Promise<void>(() => undefined));
+    // save nothing until this tab owns the save, then reload it fresh from storage
+    locks.request('nightgrid-' + SAVE_KEY, { steal: true }, () => new Promise<void>(() => undefined)).catch(onLockStolen);
     ov.remove();
+    lockLost = false;
+    if (running || game) { location.reload(); return; }
     boot2();
   });
   d.appendChild(b);
@@ -263,7 +287,11 @@ function boot2(): void {
   $('#hand').innerHTML = ICON.hand;
   map = new MapView($('#gl') as HTMLCanvasElement, $('#mapwrap'));
   if (saved.data && saved.data.v <= SAVE_VERSION) startFrom(saved.data);
-  else game = Game.fresh(1, newMeta());
+  else {
+    game = Game.fresh(1, newMeta());
+    // a save from a newer version (old cached app): never overwrite it
+    if (saved.data) { lockLost = true; setTimeout(() => toast(t('newVersion'), 15000, { label: t('reloadHint'), run: () => location.reload() }), 500); }
+  }
   host.settings = settings;
   map.setLand(game);
   app = new App(game, map, audio, settings, {
@@ -276,7 +304,13 @@ function boot2(): void {
   });
   (app as unknown as { startAt: number }).startAt = performance.now();
   app.onLayout = layout;
-  app.inputHook = () => { game.input(performance.now()); audio.unlock(); };
+  let persistAsked = false;
+  app.inputHook = () => {
+    game.input(performance.now());
+    audio.unlock();
+    // ask once, on a real user action, that the browser keeps the save (web.dev: persistent storage)
+    if (!persistAsked && game.s.erz[0] > 0) { persistAsked = true; void navigator.storage?.persist?.().catch(() => undefined); }
+  };
   app.moneyShown = app.moneyFrom = game.s.money;
   relabel();
   applySettings();

@@ -189,7 +189,7 @@ export class App {
     const showFill = s.region >= 5 && s.region < g.ec.controlFrom && cap > 0;
     sb.hidden = !showFill;
     if (showFill) {
-      sb.innerHTML = ICON_STO[0];
+      setHTML(sb, ICON_STO[0]);
       sb.setAttribute('aria-pressed', String(s.fillStorage));
       sb.setAttribute('aria-label', `${t('fillStorage')}: ${s.fillStorage ? t('fillStorageOn') : t('fillStorageOff')}`);
       sb.title = sb.getAttribute('aria-label')!;
@@ -544,7 +544,8 @@ export class App {
     const pk = h('button', 'buy pk');
     pk.dataset.fid = 'pk' + j;
     pk.addEventListener('click', () => {
-      const n = full_ ? 1 : Math.max(1, this.qty === 'max' || this.qty === 'next' ? 1 : Math.min(this.qty as number, VMAX[j] - s.ver[j]));
+      // buy exactly the amount the button shows (computed in update)
+      const n = full_ ? 1 : Math.max(1, Number(pk.dataset.n ?? '1'));
       const r = g.buyBundle(full_ ? 'up' : 'con', j, n);
       if (r !== 'ok') { pk.classList.remove('shake'); void pk.offsetWidth; pk.classList.add('shake'); }
       this.updateList();
@@ -590,6 +591,7 @@ export class App {
         const warn = card.querySelector('.warnl') as HTMLElement;
         if ((!full_ || canUp) && s.erz[0] > 0) {
           const b = this.bundle(kind, j, kind === 'con' ? cnt : 1);
+          pk.dataset.n = String(kind === 'con' ? cnt : 1);
           if (b.needs && b.bundle) {
             pk.hidden = false;
             const total = b.price + b.bundle.genCost;
@@ -702,7 +704,7 @@ export class App {
       <div class="rule"><label for="r-dis">${t('dischargeFrom')}</label><select id="r-dis"><option value="short">${t('dischargeShort')}</option><option value="evening">${t('dischargeEvening')}</option><option value="night">${t('dischargeNight')}</option></select></div>
       <div class="rule"><label for="r-gas">${t('gasBelow')}</label><output id="o-gas"></output><input id="r-gas" type="range" min="80" max="105" step="5"></div>
       <div class="st">${t('autoBuy')}</div><div class="chk" id="r-auto"></div>
-      <div class="st">${t('windForecast')}</div><canvas id="r-wind" width="240" height="40" class="statsc" style="height:40px"></canvas></div>`;
+      <div class="st">${t('windForecast')}</div><canvas id="r-wind" width="240" height="40" class="statsc windc"></canvas></div>`;
     // rows with range span both columns
     el.querySelectorAll('.rule input[type=range]').forEach((r) => ((r as HTMLElement).style.gridColumn = '1 / -1'));
     const res = el.querySelector('#r-res') as HTMLInputElement;
@@ -764,6 +766,7 @@ export class App {
         const el = h('div', 'tech');
         el.innerHTML = `<div><b>${t(('tech_' + id) as 'tech_nw')}</b><div class="st">${t(('tech_' + id + '_d') as 'tech_nw_d')}</div><div class="st lv"></div></div>`;
         const b = h('button', 'buy');
+        b.dataset.fid = 'tech-' + id;
         b.addEventListener('click', () => { if (!g.buyTech(id)) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); } this.sig = ''; this.updateList(); });
         el.appendChild(b);
         out.push({
@@ -846,7 +849,10 @@ export class App {
       const k = s.region + 1;
       const e = get('sub', () => {
         const b = h('button', 'marker sub');
-        b.addEventListener('click', () => { if (g.buyRegion() !== 'ok') { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); } this.updateList(); });
+        // pointerdown: the ring redraws every second, a click could fall between two redraws
+        const buy = (): void => { if (g.buyRegion() !== 'ok') { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); } this.updateList(); };
+        b.addEventListener('pointerdown', (e) => { if (e.button > 0) return; e.stopPropagation(); buy(); });
+        b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); buy(); } });
         return b;
       });
       const p = g.ec.region[k];
@@ -932,7 +938,8 @@ export class App {
     if (ballOutside && s.faults.length < 2) {
       const b = h('button', 'chip');
       b.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="5" fill="#ffe6b0"/>${Array.from({ length: 12 }, (_, i) => `<circle cx="${20 + 11 * Math.cos(i * 0.5236)}" cy="${20 + 11 * Math.sin(i * 0.5236)}" r="1.2" fill="#ffe6b0"/>`).join('')}</svg><span>${esc(t('ballChip'))}</span>`;
-      b.addEventListener('click', () => this.catchBall());
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); this.catchBall(); });
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') this.catchBall(); });
       box.appendChild(b);
     }
   }
@@ -1090,7 +1097,7 @@ export class App {
       const k = e.key;
       const s = this.g.s;
       if (k === 'Escape') { this.hooks.openMenu(); return; }
-      if (!this.settings.shortcuts) return;
+      if (!this.settings.shortcuts || e.ctrlKey || e.metaKey || e.altKey) return;
       if ((k === ' ' && !(tgt instanceof HTMLButtonElement)) || k === 'c' || k === 'C') {
         if (s.erz[0] === 0 || s.faults.length) { e.preventDefault(); this.crankTap(); }
         return;
@@ -1109,11 +1116,17 @@ export class App {
       if (k === 'p' || k === 'P') {
         const fid = (document.activeElement as HTMLElement | null)?.dataset?.fid ?? '';
         const m = /^(?:con|pk)(\d)$/.exec(fid);
-        if (m) { const j = +m[1]; this.g.buyBundle(s.ver[j] >= VMAX[j] ? 'up' : 'con', j, 1); this.updateList(); }
+        if (m) {
+          const j = +m[1];
+          const pkb = document.querySelector<HTMLElement>(`[data-fid="pk${j}"]`);
+          if (pkb && !pkb.hidden) pkb.click();
+          this.updateList();
+        }
         return;
       }
       const code = e.code;
       const dm = /^Digit(\d)$/.exec(code);
+      if (dm && e.repeat) return; // held keys do not keep buying
       if (dm) {
         const d = +dm[1];
         if (e.shiftKey && d >= 1 && d <= 9) {
@@ -1152,7 +1165,7 @@ export class App {
         }
         case 'unit': this.map.unitPulse = now; this.moment(ev.level === 1 ? '1 kW' : ev.level === 2 ? '1 MW' : '1 GW', t(('unit' + ev.level) as 'unit1')); break;
         case 'genMilestone': this.moment(t('milestoneGen', { g: this.genName(ev.i), n: ev.n }), ''); this.map.syncSlots(this.g); break;
-        case 'fault': this.audio.fault(); break;
+        case 'fault': this.audio.fault(); setText($('#live'), ev.storm ? t('storm', { n: 5 }) : t('lineDown', { n: 5 })); break;
         case 'fixed': if (ev.by === 'player') this.audio.chord(); this.audio.vibrate(this.settings.vibration && ev.by === 'player'); break;
         case 'ball': this.audio.ball(); break;
         case 'sunrise': this.audio.sunrise(); this.moment(t('sunrise'), t('sunriseText')); break;
