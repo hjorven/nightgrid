@@ -1,0 +1,3 @@
+[ohne_kab] Ende: nicht erreicht | erste Sekunde 100 %: 123 min 00 s | Sonne [58, 64, 64, 65, 65] Speicher [47, 48, 47, 49, 47] Kabel [0, 0, 0, 0, 0] | Ausgaben sol 1306275, sp 4169958, kab 0 | verdient 5512545
+Rückfall-Käufe (1-s-Prüfung): 0
+Abbrüche voller Serien (>60 s): t, Serienlänge, Fehlbetrag GW: [(12190, 64, np.float64(9.16)), (12910, 65, np.float64(9.16)), (13496, 75, np.float64(57.72)), (13630, 66, np.float64(9.16)), (13927, 75, np.float64(10.85)), (14064, 68, np.float64(44.58)), (14216, 76, np.float64(57.72)), (14350, 66, np.float64(9.16))] (9 insgesamt)
