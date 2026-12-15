@@ -9,16 +9,17 @@ uniform sampler2D uTone, uLight;
 uniform vec2 uRes, uWorld;
 uniform vec2 uCamPx;      // integer art-pixel offset of the view centre (world * zoom)
 uniform float uZoom, uTermX, uBright, uLightScale;
-const vec3 VOID=vec3(.024,.035,.078);
-const vec3 INK0=vec3(19./255.,26./255.,51./255.);
-const vec3 INKB=vec3(34./255.,44./255.,82./255.);
+// Atlas palette (05-ueberarbeitung.md 4.1): warm night ground, warm engraving, no blue anywhere.
+const vec3 VOID=vec3(15./255.,14./255.,12./255.);          // #0F0E0C night ground
+const vec3 INK0=vec3(58./255.,53./255.,45./255.);          // #3A352D unlit engraving
+const vec3 INKB=vec3(92./255.,85./255.,72./255.);          // #5C5548 option "brighter map"
 const vec3 G1=vec3(43./255.,23./255.,8./255.), G2=vec3(110./255.,63./255.,18./255.), G3=vec3(194./255.,122./255.,34./255.);
 const vec3 G4=vec3(245./255.,176./255.,74./255.), G5=vec3(1.,230./255.,176./255.);
-const vec3 PAPER=vec3(219./255.,224./255.,240./255.), INKD=vec3(20./255.,26./255.,51./255.), PAPER2=vec3(196./255.,203./255.,224./255.);
+const vec3 PAPER=vec3(234./255.,226./255.,204./255.), INKD=vec3(28./255.,26./255.,22./255.), PAPER2=vec3(222./255.,212./255.,186./255.);
 float bayer(vec2 p){ ivec2 q=ivec2(mod(p,4.)); int i=q.x+q.y*4;
   int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[i])+.5)/16.; }
 float hatch(vec2 p,int d,float t){ float c = d==0? p.y : d==1? (p.x+p.y)*.7071 : d==2? (p.x-p.y)*.7071 : p.x;
-  float m = mod(c,4.); float dist=min(m,4.-m); return dist < t*2. ? 1. : 0.; }
+  float m = mod(c,4.); float dist=min(m,4.-m); return t<=0. ? 0. : dist < t*2. ? 1. : 0.; }
 void main(){
   vec2 px = floor(gl_FragCoord.xy);
   vec2 sp = vec2(px.x, uRes.y-1.-px.y);
@@ -28,14 +29,17 @@ void main(){
   vec4 tv = texture(uTone, w/uWorld);
   float tone = tv.r; int dir = int(floor(tv.g*255./80.+.5));
   if (w.x<0.||w.y<0.||w.x>uWorld.x||w.y>uWorld.y) tone=0.;
-  float ink = tone>.97 ? 1. : hatch(anchor,dir,min(tone,.62)/.62*.5);
+  // no ink on bare ground (tone < .1): otherwise every 4th row is inked and the map is striped
+  // light tones get a minimum line width so slopes stay readable as shapes on the dark ground
+  float ink = tone>.97 ? 1. : tone<.1 ? 0. : hatch(anchor,dir,max(.2,min(tone,.62)/.62*.5));
   if (tone>.62 && tone<=.97) ink = max(ink, hatch(anchor,(dir+1)%4,(tone-.62)/.38*.6));
   float L = texture(uLight, vec2(gl_FragCoord.x/uRes.x, gl_FragCoord.y/uRes.y)).r * uLightScale;
   float b = bayer(anchor);
   vec3 night;
   vec3 inkDark = mix(INK0, INKB, uBright);
   if (ink>.5){ float x=clamp(L*1.25,0.,1.)*4.+b; int i=int(floor(x));
-    night = i<=0?inkDark: i==1?G2: i==2?G3: i==3?G4: G5; }
+    // with the brighter engraving the first light step starts at G3 (G2 would be darker than INKB)
+    night = i<=0?inkDark: i==1?(uBright>.5?G3:G2): i==2?G3: i==3?G4: G5; }
   else { float x=clamp(L*.95,0.,1.)*4.+b-.25; int i=int(floor(x));
     night = i<=0?VOID: i==1?G1: i==2?G2: i==3?G3: G4; }
   float dt = max(0.,tone-.12)*.45;
@@ -79,16 +83,17 @@ precision highp float;
 out vec4 o;
 uniform sampler2D uTone, uLights;
 uniform vec2 uRes, uC; uniform float uRot, uSun, uR;
-const vec3 VOID=vec3(.024,.035,.078), INK0=vec3(19./255.,26./255.,51./255.);
+const vec3 VOID=vec3(15./255.,14./255.,12./255.), INK0=vec3(58./255.,53./255.,45./255.), LINE=vec3(110./255.,102./255.,86./255.), STAR=vec3(163./255.,154./255.,134./255.);
 const vec3 G2=vec3(110./255.,63./255.,18./255.), G3=vec3(194./255.,122./255.,34./255.), G4=vec3(245./255.,176./255.,74./255.), G5=vec3(1.,230./255.,176./255.);
-const vec3 PAPER=vec3(219./255.,224./255.,240./255.), INKD=vec3(20./255.,26./255.,51./255.), WIRE=vec3(111./255.,134./255.,1.);
+const vec3 PAPER=vec3(234./255.,226./255.,204./255.), PAPER2=vec3(222./255.,212./255.,186./255.), INKD=vec3(28./255.,26./255.,22./255.);
+const vec3 WIRE=vec3(156./255.,90./255.,60./255.), WIRE_DAY=vec3(140./255.,74./255.,46./255.);
 float bayer(vec2 p){ ivec2 q=ivec2(mod(p,4.)); int i=q.x+q.y*4;
   int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return (float(m[i])+.5)/16.; }
 void main(){
   vec2 px=floor(gl_FragCoord.xy); vec2 c=floor(uC);
   vec2 p=(px-c)/uR; float r2=dot(p,p);
   float b=bayer(px);
-  if(r2>1.){ float st=fract(sin(dot(px,vec2(12.9898,78.233)))*43758.5453); o=vec4(st>.9985?vec3(.5,.55,.7):VOID,1); return; }
+  if(r2>1.){ float st=fract(sin(dot(px,vec2(12.9898,78.233)))*43758.5453); o=vec4(st>.9985?STAR:VOID,1); return; }
   float z=sqrt(1.-r2);
   float lat=asin(p.y); float lon=atan(p.x,z)+uRot;
   vec2 uv=vec2(fract(lon/6.2831853+.5), .5-lat/3.14159265);
@@ -98,13 +103,13 @@ void main(){
   float sunLon=uSun; float day=cos(lon-sunLon)*cos(lat);
   float shade=clamp(day*4.+.5,0.,1.);
   float ink = land>.5 ? (mod(px.y,4.)<1. ? 1. : 0.) : (mod(px.x+px.y,4.)<1. && land>.2 ? 1. : 0.);
-  vec3 night = ink>.5 ? INK0*1.4 : VOID;
+  vec3 night = ink>.5 ? INK0 : VOID;
   if (L>0.){ float x=clamp(L,0.,1.)*4.+b; int i=int(floor(x)); if(i>=1) night = i==1?G2: i==2?G3: i==3?G4: G5; }
   if (link>.5 && mod(px.x+px.y,2.)<1.) night = WIRE;
-  vec3 dayc = land>.5 ? (ink>.5?INKD:PAPER) : (land>.2 && mod(px.x,3.)<1. && mod(px.y,3.)<1. ? INKD*1.5+.35 : PAPER*.9);
-  if (link>.5) dayc = vec3(31./255.,51./255.,153./255.);
+  vec3 dayc = land>.5 ? (ink>.5?INKD:PAPER) : (land>.2 && mod(px.x,3.)<1. && mod(px.y,3.)<1. ? INKD : PAPER2);
+  if (link>.5) dayc = WIRE_DAY;
   float edge = r2>.97 ? 1. : 0.;
   vec3 col = shade > b ? dayc : night;
-  if (edge>.5) col = mix(col, WIRE, .6);
+  if (edge>.5) col = shade > b ? INKD : LINE;   // rim: ink on the day side, engraving line at night
   o=vec4(col,1);
 }`;

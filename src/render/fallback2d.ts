@@ -33,7 +33,8 @@ export class Fallback2D {
         const o = (y * WW + x) * 4;
         const t = src[o] / 255;
         const ink = t > 0.97 || ((x + y * 3) % 4 === 0 && t > 0.3) || (y % 4 === 0 && t > 0.15);
-        d[o] = ink ? 19 : 6; d[o + 1] = ink ? 26 : 9; d[o + 2] = ink ? 51 : 20; d[o + 3] = 255;
+        // #3A352D engraving on #0F0E0C ground (05-ueberarbeitung.md 4.1)
+        d[o] = ink ? 58 : 15; d[o + 1] = ink ? 53 : 14; d[o + 2] = ink ? 45 : 12; d[o + 3] = 255;
       }
     }
     g.putImageData(img, 0, 0);
@@ -49,7 +50,7 @@ export class Fallback2D {
   draw(v: MapView, lights: Float32Array, n: number, lines: Float32Array, nl: number, termX: number): void {
     const g = this.g;
     g.imageSmoothingEnabled = false;
-    g.fillStyle = '#060914';
+    g.fillStyle = '#0F0E0C';
     g.fillRect(0, 0, v.cssW, v.cssH);
     const [ox, oy] = v.worldToCss(0, 0);
     const sc = v.zoom / v.apx;
@@ -64,7 +65,7 @@ export class Fallback2D {
       const R = r * sc;
       g.drawImage(this.sprites[lvl], sx - R, sy - R, R * 2, R * 2);
     }
-    g.strokeStyle = '#6f86ff';
+    g.strokeStyle = '#9C5A3C';
     g.lineWidth = 1;
     g.beginPath();
     for (let i = 0; i + 1 < nl; i += 2) {
@@ -75,7 +76,7 @@ export class Fallback2D {
     g.stroke();
     if (termX > 0) {
       const [tx] = v.worldToCss(Math.min(termX, WW), 0);
-      g.fillStyle = 'rgba(219,224,240,0.85)';
+      g.fillStyle = 'rgba(234,226,204,0.85)'; // paper #EAE2CC
       g.fillRect(0, 0, Math.max(0, tx), v.cssH);
     }
   }

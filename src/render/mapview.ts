@@ -13,15 +13,24 @@ const WIN = [1, 3, 5, 10, 14, 26, 12, 60, 80];
 const LIGHT_R = [9, 16, 24, 40, 48, 55, 60, 75, 80];
 
 type RGBA = [number, number, number, number];
-const WIRE: RGBA = [111 / 255, 134 / 255, 1, 1];
-const WIRE_DAY: RGBA = [31 / 255, 51 / 255, 153 / 255, 1];
-const G5: RGBA = [1, 230 / 255, 176 / 255, 1];
-const LIGHT: RGBA = [245 / 255, 176 / 255, 74 / 255, 1];
-const AMBER: RGBA = [138 / 255, 75 / 255, 0, 1];
-const MUTED: RGBA = [151 / 255, 162 / 255, 199 / 255, 1];
-const SITE_DAY: RGBA = [61 / 255, 71 / 255, 102 / 255, 1];
-const ROTOR: RGBA = [120 / 255, 140 / 255, 200 / 255, 0.7];
-const ROTOR_DAY: RGBA = [20 / 255, 26 / 255, 51 / 255, 1];
+const hex = (h: string, a = 1): RGBA => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255, a];
+// Atlas palette (05-ueberarbeitung.md 4.1): copper wires, warm light, warm greys, no blue.
+const WIRE = hex('#9C5A3C'); // muted copper, night
+const WIRE_DAY = hex('#8C4A2E'); // copper on paper
+const WIRE_HEAVY = hex('#C8875C'); // top line tier: brighter copper
+const ALARM = hex('#FF5A3C');
+const ALARM_DAY = hex('#B3261E');
+const G5 = hex('#FFE6B0');
+const LIGHT = hex('#F5B04A');
+const AMBER = hex('#8A4B00');
+const MUTED = hex('#A39A86'); // night secondary text colour
+const SITE_DAY = hex('#5A5246'); // paper secondary text colour
+const ROTOR = hex('#E6DDC6'); // night text colour, so the rotor reads on unlit ground
+const ROTOR_DAY = hex('#1C1A16');
+/** minimum on-screen sizes in art px (about CSS px on phones) */
+const ROTOR_MIN = 9; // blade length: rotor at least 18 px across
+const MAST_MIN = 12;
+const SITE_MIN = 9; // build-site ring radius: at least 18 px across
 
 export interface ViewSettings { brighter: boolean; alwaysNight: boolean; reduceFlicker: boolean; reduceMotion: boolean; battery: boolean }
 
@@ -175,16 +184,83 @@ export class MapView {
     this.clampCam();
   }
 
-  /** keep the view on the map: no empty space beyond the edges (centre the map when it is smaller than the view) */
+  /**
+   * Keep the view on the map, asymmetric: the map edge may reach the inner edge of the HUD / drawer but no further,
+   * so nothing is hidden behind them for good. When the map is smaller than the free area it is centred in it.
+   * (05-pruefung-technik.md 4: minY=(H/2-top)/z, maxY=WH-(H/2-bottom)/z)
+   */
   clampPoint(p: [number, number], zi = this.zi): [number, number] {
-    const hw = this.W / 2 / ZOOMS[zi];
-    const hh = this.H / 2 / ZOOMS[zi];
-    const cl = (v: number, half: number, size: number): number => (half * 2 >= size ? size / 2 : Math.max(half, Math.min(size - half, v)));
-    return [cl(p[0], hw, WW), cl(p[1], hh, WH)];
+    const z = ZOOMS[zi];
+    const a = this.apx;
+    const ins = this.insets;
+    const cl = (v: number, half: number, lo: number, hi: number, size: number): number => {
+      const min = (half - lo * a) / z;
+      const max = size - (half - hi * a) / z;
+      return max < min ? (min + max) / 2 : Math.max(min, Math.min(max, v));
+    };
+    return [cl(p[0], this.W / 2, ins.left, ins.right, WW), cl(p[1], this.H / 2, ins.top, ins.bottom, WH)];
   }
 
   clampCam(): void {
     this.cam = this.clampPoint(this.cam);
+  }
+
+  /** the free part of the canvas between the insets (HUD, quest line, drawer, log line, crank), in CSS px */
+  visibleRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number; cx: number; cy: number } {
+    const i = this.insets;
+    const left = Math.max(0, i.left);
+    const top = Math.max(0, i.top);
+    const right = Math.max(left, this.cssW - Math.max(0, i.right));
+    const bottom = Math.max(top, this.cssH - Math.max(0, i.bottom));
+    return { left, top, right, bottom, width: right - left, height: bottom - top, cx: (left + right) / 2, cy: (top + bottom) / 2 };
+  }
+
+  /** the same area in world units */
+  visibleWorldRect(): { x0: number; y0: number; x1: number; y1: number } {
+    const r = this.visibleRect();
+    const [x0, y0] = this.cssToWorld(r.left, r.top);
+    const [x1, y1] = this.cssToWorld(r.right, r.bottom);
+    return { x0, y0, x1, y1 };
+  }
+
+  /** is a CSS point inside the free area (shrunk by margin)? */
+  isVisible(x: number, y: number, margin = 0): boolean {
+    const r = this.visibleRect();
+    return x >= r.left + margin && x <= r.right - margin && y >= r.top + margin && y <= r.bottom - margin;
+  }
+
+  /**
+   * Clamp a marker position (CSS px, its centre) into the free area. w/h: the marker size, so the whole
+   * marker stays inside; margin: extra distance to the edges. Centres the marker when the area is too small.
+   */
+  clampToVisible(x: number, y: number, margin = 8, w = 0, h = 0): [number, number] {
+    const r = this.visibleRect();
+    const cl = (v: number, lo: number, hi: number): number => (hi < lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
+    return [cl(x, r.left + margin + w / 2, r.right - margin - w / 2), cl(y, r.top + margin + h / 2, r.bottom - margin - h / 2)];
+  }
+
+  /**
+   * Edge marker for a world target ("Capital ->"): if the target is in the free area, its own position;
+   * otherwise the point where the line from the centre of the free area towards the target leaves the area
+   * (shrunk by margin and half the marker size). angle: direction to the target in radians (0 = right, PI/2 = down).
+   */
+  edgeMarker(wx: number, wy: number, margin = 8, w = 0, h = 0): { x: number; y: number; angle: number; inside: boolean } {
+    const [tx, ty] = this.worldToCss(wx, wy);
+    const r = this.visibleRect();
+    const x0 = r.left + margin + w / 2;
+    const x1 = r.right - margin - w / 2;
+    const y0 = r.top + margin + h / 2;
+    const y1 = r.bottom - margin - h / 2;
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const dx = tx - cx;
+    const dy = ty - cy;
+    const angle = Math.atan2(dy, dx);
+    if (tx >= x0 && tx <= x1 && ty >= y0 && ty <= y1) return { x: tx, y: ty, angle, inside: true };
+    const hx = Math.max(0, (x1 - x0) / 2);
+    const hy = Math.max(0, (y1 - y0) / 2);
+    const s = Math.min(dx ? hx / Math.abs(dx) : Infinity, dy ? hy / Math.abs(dy) : Infinity);
+    return { x: cx + dx * s, y: cy + dy * s, angle, inside: false };
   }
 
   /** bounding box of owned regions and the next one */
@@ -198,17 +274,19 @@ export class MapView {
       x0 = Math.min(x0, r.c[0] - sx); x1 = Math.max(x1, r.c[0] + sx);
       y0 = Math.min(y0, r.c[1] - r.s - 30); y1 = Math.max(y1, r.c[1] + r.s + 40);
     }
-    if (s.region === 0) { x0 = 240; x1 = 360; y0 = 640; y1 = 740; }
+    // start: hut, first windmill and the hamlet; centre between hut and hamlet (about 340,670)
+    if (s.region === 0) { x0 = 265; x1 = 415; y0 = 625; y1 = 715; }
     const target: [number, number] = [(x0 + x1) / 2, (y0 + y1) / 2];
-    // pick the largest zoom where the box fits (with room for the HUD)
-    const availW = (this.cssW - this.insets.left - this.insets.right) * this.apx;
-    const availH = (this.cssH - this.insets.top - this.insets.bottom) * this.apx;
+    // pick the largest zoom where the box fits into the free area
+    const vr = this.visibleRect();
+    const availW = vr.width * this.apx;
+    const availH = vr.height * this.apx;
     let zi = ZOOMS.length - 1;
     for (let i = 0; i < ZOOMS.length; i++) {
       if ((x1 - x0) * ZOOMS[i] <= availW && (y1 - y0) * ZOOMS[i] <= availH) { zi = i; break; }
     }
-    if (s.region === 0) zi = Math.max(zi, this.phone ? 1 : 0);
-    // shift the centre so the box sits in the free area between HUD and drawer
+    if (s.region === 0) zi = this.phone ? 1 : Math.max(zi, 0); // zoom 2 on phones
+    // shift the centre so the box sits in the middle of the free area between HUD and drawer
     const offY = ((this.insets.top - this.insets.bottom) / 2) * this.apx / ZOOMS[zi];
     const offX = ((this.insets.left - this.insets.right) / 2) * this.apx / ZOOMS[zi];
     target[0] -= offX; target[1] -= offY;
@@ -335,8 +413,8 @@ export class MapView {
       const ny = dx / len;
       const off = tier >= 3 ? [-1.5, 0, 1.5] : tier === 2 ? [-0.8, 0.8] : [0];
       const col = wireCol((a[0] + b[0]) / 2);
-      const bright: RGBA = tier === 4 ? [0.75, 0.82, 1, 1] : col;
       const broken = faultRegions.has(region);
+      const bright: RGBA = broken ? (isDay((a[0] + b[0]) / 2) ? ALARM_DAY : ALARM) : tier === 4 ? WIRE_HEAVY : col;
       for (const o of off) {
         const ox = (nx * o) / Math.max(1, z);
         const oy = (ny * o) / Math.max(1, z);
@@ -369,7 +447,7 @@ export class MapView {
         const base = ((now / 1000) * speed) % spacing;
         for (let d = base; d < len; d += spacing) {
           const jitter = L.shortage ? Math.sin(d * 13 + now / 300) * 4 / z : 0;
-          pts2.push(a[0] + (dx * (d + jitter)) / len, a[1] + (dy * (d + jitter)) / len, 0.85, 0.9, 1, 1);
+          pts2.push(a[0] + (dx * (d + jitter)) / len, a[1] + (dy * (d + jitter)) / len, ...(isDay(a[0] + dx * d / len) ? AMBER : G5));
         }
       }
     };
@@ -397,7 +475,7 @@ export class MapView {
       scr.push(sx - 3, sy - 3, ...c); scr.push(sx + 4, sy + 4, ...c);
       scr.push(sx + 3, sy - 3, ...c); scr.push(sx - 4, sy + 4, ...c);
     }
-    // rotors
+    // rotors: drawn in screen space with a minimum size so they read on a phone at every zoom
     const spin = vs.reduceMotion ? 0.3 : 1;
     const windSpeed = L.wind;
     for (const sl of this.map.slots) {
@@ -405,21 +483,37 @@ export class MapView {
       if (sl.type === 0 || sl.type === 6) {
         const n = sl.type === 0 ? 4 : 3;
         const count = sl.type === 0 ? 1 : 3;
-        const blade = (sl.type === 0 ? 6 : 8) * (1 + this.slotForm[sl.type] * 0.2);
+        const big = 1 + this.slotForm[sl.type] * 0.2;
+        // zoomed out, the windmill row by the hut would merge into one blot: only the first keeps the full minimum
+        const shrink = z < 1 && !(sl.type === 0 && sl.idx === 0) ? 0.6 : 1;
+        const blade = Math.max(ROTOR_MIN * shrink, (sl.type === 0 ? 6 : 8) * big * z);
+        const mast = Math.max(MAST_MIN * shrink, (sl.type === 0 ? 9 : 14) * (1 + this.slotForm[sl.type] * 0.18) * z);
         const ang = (now / 1000) * windSpeed * 2.2 * spin + sl.idx;
         const col = isDay(sl.x) ? ROTOR_DAY : ROTOR;
         for (let c = 0; c < count; c++) {
-          const X = sl.x + (count > 1 ? c * 12 - 12 : 0);
+          const [X, Y] = this.toScreen(sl.x + (count > 1 ? c * 12 - 12 : 0), sl.y);
+          // mast and foot (the tone map has the same mast; this keeps it visible when zoomed out)
+          scr.push(X, Y, ...col); scr.push(X, Y + mast, ...col);
+          scr.push(X - 3, Y + mast, ...col); scr.push(X + 4, Y + mast, ...col);
           for (let b = 0; b < n; b++) {
-            const a = ang + (b * Math.PI * 2) / n;
-            seg(X, sl.y, X + Math.cos(a) * blade, sl.y + Math.sin(a) * blade, col);
+            const an = ang + (b * Math.PI * 2) / n;
+            const ex = Math.cos(an) * blade;
+            const ey = Math.sin(an) * blade;
+            // two px wide blades: a second stroke shifted across the blade
+            const px = Math.abs(ey) > Math.abs(ex) ? 1 : 0;
+            const py = 1 - px;
+            scr.push(X, Y, ...col); scr.push(X + ex, Y + ey, ...col);
+            scr.push(X + px, Y + py, ...col); scr.push(X + ex * 0.8 + px, Y + ey * 0.8 + py, ...col);
           }
+          this.square(scr, X, Y, 1, col);
         }
       }
       if (sl.type === 1) {
         const a = (now / 1000) * 1.5 * spin;
         const col = isDay(sl.x) ? ROTOR_DAY : ROTOR;
-        for (let b = 0; b < 4; b++) seg(sl.x, sl.y, sl.x + Math.cos(a + b * 1.57) * 5, sl.y + Math.sin(a + b * 1.57) * 5, col);
+        const r = Math.max(6, 5 * z);
+        const [X, Y] = this.toScreen(sl.x, sl.y);
+        for (let b = 0; b < 4; b++) { scr.push(X, Y, ...col); scr.push(X + Math.cos(a + b * 1.57) * r, Y + Math.sin(a + b * 1.57) * r, ...col); }
       }
     }
     // build sites (dashed circles) for owned regions
@@ -431,7 +525,7 @@ export class MapView {
       const day = isDay(site.x);
       const col: RGBA = afford ? (day ? AMBER : LIGHT) : (day ? SITE_DAY : MUTED);
       const [sx, sy] = this.toScreen(site.x, site.y);
-      const R = Math.max(5, Math.min(18, site.r * 0.32 * z + 3));
+      const R = Math.max(SITE_MIN, Math.min(18, site.r * 0.32 * z + 3));
       const nd = Math.max(10, Math.round(R * 1.6));
       for (let i = 0; i < nd; i += 2) {
         const a0 = (i / nd) * Math.PI * 2;
@@ -539,7 +633,7 @@ export class MapView {
 
   regionVisible(k: number): boolean {
     const [x, y] = this.worldToCss(this.map.regions[k].c[0], this.map.regions[k].c[1]);
-    return x > 0 && y > 0 && x < this.cssW && y < this.cssH;
+    return this.isVisible(x, y);
   }
 
   isDayAt(x: number): boolean { return x < this.termX; }
