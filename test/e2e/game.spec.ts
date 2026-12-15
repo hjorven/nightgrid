@@ -164,7 +164,9 @@ test('first minute: cartouche, then quest line; a footnote never swallows the bu
 test('an old save without a grid book shows no flood of story lines or footnotes', async ({ page }) => {
   await open(page);
   await page.evaluate(() => {
-    const n = (window as unknown as { __ng: NGx & { snapshot: () => { meta: { log?: unknown; seen?: unknown } }; load: (d: unknown) => void } }).__ng;
+    const n = (window as unknown as { __ng: NGx & { snapshot: () => { meta: { log?: unknown; seen?: unknown } }; load: (d: unknown) => void; speed: (x: number) => void } }).__ng;
+    // stop the clock: only what the load itself shows counts, not a fault that happens a second later
+    n.speed(0);
     n.autoplay(6500);
     const d = n.snapshot();
     delete d.meta.log; delete d.meta.seen;
