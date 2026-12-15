@@ -14,9 +14,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright install --with-deps chromium webkit firefox
       - run: npx playwright test --trace off
-        env: { WEBKIT: '1' }
+        env: { WEBKIT: '1', FIREFOX: '1' }
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

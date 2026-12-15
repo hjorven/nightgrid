@@ -57,7 +57,7 @@ test('return screen after two hours away', async ({ page }) => {
     localStorage.setItem(k, JSON.stringify({ ...d, checksum: h.toString(16).padStart(8, '0') }));
   });
   await page.reload();
-  await expect(page.getByRole('dialog', { name: 'While you were away' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Night report' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -80,9 +80,10 @@ test('second tab is blocked and can take over', async ({ page, context }) => {
 test('accessibility: no serious axe violations on game and menu', async ({ page }) => {
   await open(page);
   await page.evaluate(() => (window as unknown as { __ng: NG }).__ng.autoplay(1500));
+  await page.waitForTimeout(1200); // the crank fades out
   const r1 = await new AxeBuilder({ page }).exclude('#gl').analyze();
   const bad1 = r1.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-  expect(bad1.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`)).toEqual([]);
+  expect(bad1.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => `${n.target.join(' ')} ${n.failureSummary ?? ''}`).join(' | ')}`)).toEqual([]);
   await page.locator('#menubtn').click();
   const r2 = await new AxeBuilder({ page }).include('.dialog').analyze();
   const bad2 = r2.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
@@ -136,4 +137,77 @@ test('world grid opens, a link can be bought', async ({ page }) => {
   });
   await expect(page.locator('.wland').nth(5), diag).toContainText('1/6');
   expect(errs).toEqual([]);
+});
+
+// ---------------- redesign: story, quest line, footnotes (05-ueberarbeitung.md) ----------------
+type NGx = { game: { s: { money: number; erz: number[]; ver: number[]; region: number }; meta: { log?: unknown[] } }; autoplay: (n: number) => void; run: (n: number) => void; save: () => void };
+
+test('first minute: cartouche, then quest line; a footnote never swallows the buy tap', async ({ page }) => {
+  const errs = watchErrors(page);
+  await open(page);
+  await expect(page.locator('.carto')).toBeVisible();
+  await expect(page.locator('.carto')).toContainText('Bring the light back');
+  await expect(page.locator('#quest')).toBeHidden();
+  // crank like a player for ten seconds
+  const end = Date.now() + 10_000;
+  while (Date.now() < end) { await page.locator('#crankbtn').dispatchEvent('pointerdown', { button: 0 }); await page.locator('#crankbtn').dispatchEvent('pointerup'); await page.waitForTimeout(220); }
+  await expect(page.locator('.carto')).toBeHidden({ timeout: 4000 });
+  await expect(page.locator('#quest')).toBeVisible();
+  await expect(page.locator('#qtext')).toContainText(/windmill/i);
+  // enough money: the buy footnote may show; a tap on the buy button still buys
+  await page.evaluate(() => { (window as unknown as { __ng: NGx }).__ng.game.s.money = 9; });
+  await page.locator('[data-fid="gen0"]').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __ng: NGx }).__ng.game.s.erz[0])).toBe(1);
+  expect(errs).toEqual([]);
+});
+
+test('an old save without a grid book shows no flood of story lines or footnotes', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    const n = (window as unknown as { __ng: NGx & { snapshot: () => { meta: { log?: unknown; seen?: unknown } }; load: (d: unknown) => void } }).__ng;
+    n.autoplay(6500);
+    const d = n.snapshot();
+    delete d.meta.log; delete d.meta.seen;
+    n.load(d);
+  });
+  await page.waitForTimeout(2500);
+  await expect(page.locator('.carto')).toBeHidden();
+  await expect(page.locator('.logline')).toBeHidden();
+  await expect(page.locator('.coach')).toHaveCount(0);
+  await expect(page.locator('#quest')).toBeVisible();
+});
+
+test('quest sheet, legend and grid book open', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => (window as unknown as { __ng: NGx }).__ng.autoplay(1500));
+  await page.waitForTimeout(300);
+  await page.locator('#quest').click();
+  await expect(page.getByRole('dialog', { name: 'Task' })).toBeVisible();
+  await page.locator('.dialog .xclose').click();
+  await page.locator('#track').click();
+  await expect(page.getByRole('dialog', { name: 'Legend' })).toBeVisible();
+  await page.locator('.dialog .xclose').click();
+  await page.locator('#menubtn').click();
+  await page.getByRole('button', { name: 'Grid book' }).click();
+  await expect(page.getByRole('dialog', { name: 'Grid book' })).toBeVisible();
+  await expect(page.locator('ol.log li').first()).toBeVisible();
+});
+
+test('map markers stay between the header and the drawer', async ({ page }) => {
+  await open(page);
+  for (const secs of [300, 1500, 3000]) {
+    await page.evaluate((s) => (window as unknown as { __ng: NGx }).__ng.autoplay(s), secs);
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => {
+      const hud = document.querySelector('#hud')!.getBoundingClientRect();
+      const side = document.querySelector('#side')!.getBoundingClientRect();
+      const phone = window.matchMedia('(max-width: 599px) and (orientation: portrait)').matches;
+      const bottom = phone ? side.top : document.querySelector('#mapwrap')!.getBoundingClientRect().bottom;
+      return [...document.querySelectorAll<HTMLElement>('#markers .marker:not([hidden])')].map((m) => {
+        const b = m.getBoundingClientRect();
+        return { cls: m.className, top: b.top - hud.bottom, bottom: bottom - b.bottom };
+      });
+    });
+    for (const m of r) { expect(m.top, m.cls).toBeGreaterThanOrEqual(-1); expect(m.bottom, m.cls).toBeGreaterThanOrEqual(-1); }
+  }
 });

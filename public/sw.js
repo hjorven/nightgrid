@@ -1,8 +1,8 @@
 // Nightgrid service worker: offline play. Hashed assets cache-first, pages network-first.
 const VERSION = '__SW_VERSION__';
 const CACHE = 'nightgrid-' + VERSION;
-const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/fonts/ibm-plex-mono-latin-400-normal.woff2',
-  '/fonts/inter-tight-latin-wght-normal.woff2', '/fonts/instrument-serif-latin-400-normal.woff2', '/fonts/instrument-serif-latin-400-italic.woff2'];
+const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/fonts/eb-garamond-latin-400-normal.woff2',
+  '/fonts/eb-garamond-latin-500-normal.woff2', '/fonts/eb-garamond-latin-600-normal.woff2', '/fonts/eb-garamond-latin-400-italic.woff2'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then(async (c) => {

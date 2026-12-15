@@ -1,7 +1,8 @@
 // Overlays: menu/settings, return screen, end of land, land select, stats, world grid entry. Plain DOM, CSP-safe.
 import { DAY } from '../core/config';
 import { genPower } from '../core/sim';
-import type { Game, ReturnReport } from '../core/game';
+import { landEndCheckStars, type Game, type ReturnReport } from '../core/game';
+import { UPGRADE_MAX } from '../core/config';
 import { LANDS } from '../core/lands';
 import { names, t, getLang, setLang } from '../i18n';
 import { duration, full, num, pct, watt } from '../i18n/format';
@@ -9,6 +10,7 @@ import type { Settings, SaveData } from '../save/storage';
 import { fromCode, toCode } from '../save/storage';
 import { COIN, ICON, SEAL } from './icons';
 import { h, esc } from './dom';
+import { logText, roman } from './guide';
 
 export interface DialogHost {
   game: () => Game;
@@ -125,6 +127,15 @@ export function openMenu(host: DialogHost): void {
   open((d) => {
     d.classList.add('menu-list');
     d.insertAdjacentHTML('beforeend', `<h2>${esc(t('menu'))}</h2>`);
+    const help = h('div', 'row');
+    const lg = h('button', 'btn');
+    lg.textContent = t('legend');
+    lg.addEventListener('click', () => openLegend(host));
+    const nb = h('button', 'btn');
+    nb.textContent = t('logbook');
+    nb.addEventListener('click', () => openLog(host));
+    help.append(lg, nb);
+    d.appendChild(help);
     // language
     d.insertAdjacentHTML('beforeend', `<h3>${esc(t('language'))}</h3>`);
     const lr = h('div', 'seg');
@@ -161,6 +172,7 @@ export function openMenu(host: DialogHost): void {
     tsr.innerHTML = `<span>${esc(t('textSize'))}</span>`;
     tsr.appendChild(ts);
     d.appendChild(tsr);
+    d.appendChild(switchRow(t('plainFont'), () => S.plainFont, (v) => { S.plainFont = v; ch(); }));
     d.appendChild(switchRow(t('brighter'), () => S.brighter, (v) => { S.brighter = v; ch(); }));
     d.appendChild(switchRow(t('alwaysNight'), () => S.alwaysNight, (v) => { S.alwaysNight = v; ch(); }));
     d.appendChild(switchRow(t('reduceFlicker'), () => S.reduceFlicker, (v) => { S.reduceFlicker = v; ch(); }));
@@ -201,7 +213,7 @@ export function openMenu(host: DialogHost): void {
     d.insertAdjacentHTML('beforeend', `<h3>${esc(t('about'))}</h3><p class="sub2">${esc(t('version'))} ${esc(host.version)}</p>
       <div class="linkrow"><a href="https://github.com/hjorven/nightgrid" target="_blank" rel="noopener">${esc(t('repo'))}</a>
       <a href="https://hjorven.github.io/" target="_blank" rel="noopener">${esc(t('portfolio'))}</a></div>
-      <p class="sub2">Fonts: Instrument Serif, Inter Tight, IBM Plex Mono (SIL OFL 1.1)</p>`);
+      <p class="sub2">Font: EB Garamond (SIL OFL 1.1)</p>`);
   }, { label: t('menu') });
 }
 
@@ -293,12 +305,22 @@ function openReset(host: DialogHost): void {
 }
 
 // ---------------- return screen ----------------
-export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: string, after?: () => void): void {
+export interface ReturnExtra { story: string | null; lit: number[]; quest: string; flicker: boolean }
+
+export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: string, extra: ReturnExtra, after?: () => void): void {
   const lang = getLang();
   const N = names();
   const g = host.game();
   open((d) => {
-    d.insertAdjacentHTML('beforeend', `<h2>${esc(t('away'))}</h2><div class="sub2">${esc(duration(r.secs, lang))}${r.days ? ' · ' + esc(t('gameDays', { n: r.days })) : ''} · ${esc(offlineRule)}</div>`);
+    d.classList.add('report');
+    d.insertAdjacentHTML('beforeend', `<h2>${esc(t('nightReport'))}</h2><div class="sub2">${esc(t('awayFor', { x: duration(r.secs, lang) }))}${r.days ? ' · ' + esc(t('gameDays', { n: r.days })) : ''}</div>`);
+    // line 1: what happened (only things that can happen offline)
+    const crewN = Object.entries(r.crew).filter(([k]) => k[0] === 'c').reduce((a, [, n]) => a + n, 0);
+    const line1 = extra.story
+      ?? (extra.lit.length ? t('r_lit', { x: N.r[extra.lit[extra.lit.length - 1]] })
+      : crewN > 0 ? t('r_crew', { n: num(crewN, lang) })
+      : extra.flicker ? t('r_flicker') : t('r_calm'));
+    d.insertAdjacentHTML('beforeend', `<p class="rl">${esc(line1)}</p>`);
     const cv = h('canvas', 'strip');
     cv.width = 360;
     cv.height = 60;
@@ -306,6 +328,7 @@ export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: strin
     cv.setAttribute('aria-label', `${t('supply')} / ${t('demand')}`);
     d.appendChild(cv);
     drawStrip(cv, r.samples);
+    // line 2: earned, rule small below
     const dl = h('div', 'dl');
     const crew = Object.entries(r.crew).map(([k, n]) => {
       const i = +k.slice(1);
@@ -316,13 +339,99 @@ export function openReturn(host: DialogHost, r: ReturnReport, offlineRule: strin
       ${g.s.region >= 3 ? `<div><span>${esc(t('timeInBand'))}</span><b class="mono">${esc(pct(r.inBand, lang, false))}</b></div>` : ''}
       ${crew ? `<div><span>${esc(t('builtByCrew'))}</span><b>${esc(crew)}</b></div>` : ''}`;
     d.appendChild(dl);
+    d.insertAdjacentHTML('beforeend', `<p class="note">${esc(offlineRule)}</p>`);
     if (r.capped) d.insertAdjacentHTML('beforeend', `<p class="note">${esc(t('capped', { h: g.s.region >= g.ec.controlFrom ? '24 h' : '12 h' }))}</p>`);
     if (r.storageNote) d.insertAdjacentHTML('beforeend', `<p class="note">${esc(t('storageReset'))}</p>`);
+    // line 3: what to do now
+    if (extra.quest) d.insertAdjacentHTML('beforeend', `<p class="rl now">${esc(t('r_now', { x: extra.quest }))}</p>`);
     const go = h('button', 'go');
-    go.textContent = t('continue');
+    go.textContent = t('continueWord');
     go.addEventListener('click', closeDialog);
     d.appendChild(go);
-  }, { label: t('away'), onClose: after });
+  }, { label: t('nightReport'), onClose: after });
+}
+
+// ---------------- quest sheet ----------------
+export function openQuest(host: DialogHost, now: string, whyKey: string): void {
+  const g = host.game();
+  const s = g.s;
+  const N = names();
+  open((d) => {
+    d.classList.add('questsheet');
+    d.insertAdjacentHTML('beforeend', `<h2>${esc(t('sheetOf', { n: roman(s.land), x: N.lands[s.land - 1] }))}</h2>`);
+    const why = t(('why_' + whyKey) as 'why_mill');
+    d.insertAdjacentHTML('beforeend', `<h3>${esc(t('nowWord'))}</h3><p class="qnow">${esc(now)}</p>${why ? `<p class="sub2">${esc(why)}</p>` : ''}`);
+    const next = [s.region + 1, s.region + 2].filter((k) => k <= 8).map((k) => N.r[k]);
+    if (next.length) d.insertAdjacentHTML('beforeend', `<h3>${esc(t('nextWord'))}</h3><p class="muted">${next.map(esc).join(' · ')}</p>`);
+    const dots = Array.from({ length: 9 }, (_, k) => {
+      const on = s.ver[k] > 0 || (k === 0 && s.erz[0] > 0);
+      const cls = on ? 'on' : k === s.region + 1 || (k === 0 && !on) ? 'next' : '';
+      return `<i class="${cls}" title="${esc(N.r[k])}"></i>`;
+    }).join('');
+    d.insertAdjacentHTML('beforeend', `<h3>${esc(t('sheetGoal'))}</h3><div class="chap" aria-label="${esc(N.r[Math.max(0, s.region)])}">${dots}<span>${Math.max(0, s.region)}/8</span></div><p>${esc(t('sheetGoalText'))}</p>`);
+    const st = landEndCheckStars(s);
+    const up = s.aus.reduce((a, b) => a + b, 0);
+    const upMax = UPGRADE_MAX.reduce((a, b) => a + b, 0);
+    const prog = ['', t('starBProgress', { a: up, b: upMax }), ''];
+    d.insertAdjacentHTML('beforeend', `<h3>${esc(t('legendStars'))}</h3><div class="stars">${[t('starA'), t('starB'), t('starC')].map((a, k) => `<div class="s">${ICON.star(st[k])}<div><b>${esc(a)}</b>${prog[k] ? `<span class="sub2"> · ${esc(prog[k])}</span>` : ''}</div></div>`).join('')}</div><p class="sub2">${esc(t('starsWhy'))}</p>`);
+    if (s.land > 1) {
+      const mechText = ['mechVale', 'mechCoast', 'mechDunes', 'mechHighlands', 'mechIsles'] as const;
+      d.insertAdjacentHTML('beforeend', `<h3>${esc(t('specialWord'))}</h3><p>${esc(t(mechText[s.land - 1]))}</p>`);
+    }
+    const go = h('button', 'go');
+    go.textContent = t('continueWord');
+    go.addEventListener('click', closeDialog);
+    d.appendChild(go);
+  }, { label: t('questLabel') });
+}
+
+// ---------------- legend ----------------
+export function openLegend(_host: DialogHost): void {
+  const de = getLang() === 'de';
+  const units = de
+    ? ['1 W: eine kleine Lampe', '1 kW: Toaster oder Wasserkocher', '1 MW: ein kleines Dorf', '1 GW: ein großes Kraftwerk']
+    : ['1 W: a small lamp', '1 kW: a toaster or a kettle', '1 MW: a small village', '1 GW: a large power station'];
+  open((d) => {
+    d.classList.add('legendd');
+    d.insertAdjacentHTML('beforeend', `<h2>${esc(t('legend'))}</h2>
+      <h3>${esc(t('legendBar'))}</h3>
+      <div class="lgbar" aria-hidden="true"><span class="fill"></span><span class="band"></span><span class="need"></span></div>
+      <p>${esc(t('legendBarText'))}</p>
+      <h3>${esc(t('legendUnits'))}</h3><ul class="plain">${units.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>
+      <h3>${esc(t('legendStars'))}</h3><p>${esc(t('legendStarsText'))}</p>
+      <h3>${esc(t('legendStorage'))}</h3><p>${esc(t('legendStorageText'))}</p>
+      ${window.matchMedia('(pointer: fine)').matches ? `<h3>${esc(t('legendKeys'))}</h3><p>${esc(t('legendKeysText'))}</p>` : ''}`);
+    const go = h('button', 'go');
+    go.textContent = t('continueWord');
+    go.addEventListener('click', closeDialog);
+    d.appendChild(go);
+  }, { label: t('legend') });
+}
+
+// ---------------- grid book ----------------
+export function openLog(host: DialogHost): void {
+  const g = host.game();
+  const N = names();
+  const log = (g.meta.log ?? []).slice().reverse();
+  open((d) => {
+    d.classList.add('logbookd');
+    d.insertAdjacentHTML('beforeend', `<h2>${esc(t('logbook'))}</h2>`);
+    if (!log.length) { d.insertAdjacentHTML('beforeend', `<p class="sub2">${esc(t('logEmpty'))}</p>`); return; }
+    let land = -1;
+    const parts: string[] = [];
+    for (const e of log) {
+      const txt = logText(e.k, e.land);
+      if (!txt) continue;
+      if (e.land !== land) {
+        if (land !== -1) parts.push('</ol>');
+        land = e.land;
+        parts.push(`<h3>${esc(land === 0 ? t('world') : t('sheetOf', { n: roman(land), x: N.lands[land - 1] }))}</h3><ol class="log">`);
+      }
+      parts.push(`<li>${esc(txt)}</li>`);
+    }
+    if (land !== -1) parts.push('</ol>');
+    d.insertAdjacentHTML('beforeend', parts.join(''));
+  }, { label: t('logbook'), wide: true });
 }
 
 function drawStrip(cv: HTMLCanvasElement, samples: { S: number; D: number }[]): void {
@@ -330,7 +439,7 @@ function drawStrip(cv: HTMLCanvasElement, samples: { S: number; D: number }[]): 
   if (!c) return;
   const W = cv.width;
   const H = cv.height;
-  c.fillStyle = '#060914';
+  c.fillStyle = '#EAE2CC';
   c.fillRect(0, 0, W, H);
   if (!samples.length) return;
   const n = samples.length;
@@ -338,11 +447,11 @@ function drawStrip(cv: HTMLCanvasElement, samples: { S: number; D: number }[]): 
     const sm = samples[Math.min(n - 1, Math.floor((x / W) * n))];
     const r = sm.D > 0 ? sm.S / sm.D : 1;
     const hh = Math.max(1, Math.min(H, Math.round((Math.min(1.5, r) / 1.5) * H)));
-    const col = r < 1 ? '#ff8a6b' : r < 1.05 ? '#ffd166' : r <= 1.25 ? '#7fd6a0' : '#8fb4ff';
+    const col = r < 1 ? '#B3261E' : r < 1.05 ? '#8A4B00' : r <= 1.25 ? '#1C1A16' : '#7F7666';
     c.fillStyle = col;
     for (let y = 0; y < hh; y++) if (((x + y) & 1) === 0 || y === hh - 1) c.fillRect(x, H - 1 - y, 1, 1);
   }
-  c.fillStyle = '#ffe6b0';
+  c.fillStyle = '#1C1A16';
   c.fillRect(0, Math.round(H - (1 / 1.5) * H), W, 1);
 }
 
@@ -439,7 +548,7 @@ export function openStats(host: DialogHost): void {
       const w = g.ec.erz[i].kind === 'gas' ? L.gas : genOut(g, i);
       if (w > 0) { parts.push([i, w]); tot += w; }
     }
-    const cols = ['#ffe6b0', '#f5b04a', '#c98a3a', '#8fb4ff', '#ff8a6b', '#7fd6a0', '#6f86ff', '#d8c3ff'];
+    const cols = ['#1C1A16', '#8A4B00', '#5A5246', '#8C4A2E', '#B3261E', '#A39A86', '#3A352D', '#C27A22'];
     if (tot > 0) {
       d.insertAdjacentHTML('beforeend', `<h3>${esc(t('share'))}</h3>`);
       const bar = h('div', 'sharebar');
@@ -475,7 +584,7 @@ function drawHist(cv: HTMLCanvasElement, g: Game): void {
   if (!c) return;
   const W = cv.width;
   const H = cv.height;
-  c.fillStyle = '#060914';
+  c.fillStyle = '#EAE2CC';
   c.fillRect(0, 0, W, H);
   const hs = g.hist;
   if (!hs.length) return;
@@ -491,9 +600,9 @@ function drawHist(cv: HTMLCanvasElement, g: Game): void {
     if (k < 0) continue;
     const e = hs[k];
     const top = Math.round(y(e.S));
-    c.fillStyle = e.S < e.D ? '#ff8a6b' : '#f5b04a';
+    c.fillStyle = e.S < e.D ? '#B3261E' : '#8A4B00';
     for (let yy = top; yy < H - 6; yy++) if (((x + yy) & 1) === 0) c.fillRect(x, yy, 1, 1);
-    c.fillStyle = '#ffe6b0';
+    c.fillStyle = '#1C1A16';
     c.fillRect(x, Math.round(y(e.D)), 1, 1);
   }
 }

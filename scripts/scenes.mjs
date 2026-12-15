@@ -1,12 +1,19 @@
 // Scene screenshots: node scripts/scenes.mjs [sizes=pc,phone] [scenes=all] [lang=en]
 import { chromium } from '@playwright/test';
-const SIZES = { pc: [1440, 900, 1], tablet: [820, 1180, 2], phone: [390, 844, 2], phoneland: [844, 390, 2] };
+const SIZES = { pc: [1440, 900, 1], tablet: [820, 1180, 2], phone: [390, 844, 2], phoneland: [844, 390, 2], phones: [390, 660, 2] };
 const sizes = (process.argv[2] ?? 'pc,phone').split(',');
 const want = process.argv[3] ?? 'all';
 const lang = process.argv[4] ?? 'en';
 const click = (sel) => `document.querySelector('${sel}')?.click()`;
 const SCENES = {
   start: '',
+  // first seconds: crank until the light holds, the cartouche gives way to the quest line
+  crank: [`const g=window.__ng.game; setInterval(()=>{g.taps+=1; g.input(performance.now())},250)`, 11000],
+  coachbuy: [`const g=window.__ng.game; setInterval(()=>{g.taps+=1; g.input(performance.now())},250); setTimeout(()=>{g.s.money=9},9000)`, 21500],
+  firstmill: [`window.__ng.autoplay(40)`, 4500],
+  questsheet: `window.__ng.autoplay(1500); ${click('#quest')}`,
+  legend: `window.__ng.autoplay(300); ${click('#track')}`,
+  logbook: `window.__ng.autoplay(3000); ${click('#menubtn')}; document.querySelectorAll('.menu-list .row .btn')[1]?.click()`,
   early: 'window.__ng.autoplay(400)',
   consume: `window.__ng.autoplay(1500); ${click('#tab-con')}`,
   grid: `window.__ng.autoplay(3000); ${click('#tab-grid')}`,
@@ -28,7 +35,8 @@ const SCENES = {
   worlddone: `window.__ng.world(3800)`,
 };
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-for (const [scene, js] of Object.entries(SCENES)) {
+for (const [scene, def] of Object.entries(SCENES)) {
+  const [js, wait] = Array.isArray(def) ? def : [def, 1600];
   if (want !== 'all' && !want.split(',').includes(scene)) continue;
   for (const name of sizes) {
     const [w, h, dpr] = SIZES[name];
@@ -40,7 +48,7 @@ for (const [scene, js] of Object.entries(SCENES)) {
     await p.goto(`http://localhost:4173/?test=1&lang=${lang}`);
     await p.waitForTimeout(500);
     try { if (js) await p.evaluate(js); } catch (e) { logs.push('eval: ' + e.message); }
-    await p.waitForTimeout(1600);
+    await p.waitForTimeout(wait);
     await p.screenshot({ path: `shots/${scene}-${name}${lang === 'en' ? '' : '-' + lang}.png` });
     if (logs.length) console.log(scene, name, logs.join('\n'));
     await ctx.close();
