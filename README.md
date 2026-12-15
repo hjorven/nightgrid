@@ -25,7 +25,7 @@ npm run e2e        # Playwright on PC, tablet and phone sizes (WEBKIT=1 adds iPh
 
 ## Deploy
 
-Static assets only, served by the Cloudflare Worker `jorven-nightgrid` (`wrangler.jsonc`). Every push to `main` deploys through `.github/workflows/deploy.yml` (secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`).
+Static assets only, served by the Cloudflare Worker `jorven-nightgrid` (`wrangler.jsonc`). Cloudflare Workers Builds deploys every push to `main` (build command `npm test && npm run build`, deploy command `npx wrangler deploy`). GitHub CI runs the browser tests on pull requests.
 
 ## Credits
 
